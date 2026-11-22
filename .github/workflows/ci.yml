@@ -415,7 +415,7 @@ jobs:
           generate_release_notes: true
           body: |
             ```bash
-            docker run --rm --network host ghcr.io/styri-dev/styri-core:${{ github.ref_name }}
+            docker run --rm --network host -v styri-data:/var/lib/styri ghcr.io/styri-dev/styri-core:${{ github.ref_name }}
             ```
             Then open http://localhost:8080. Multi-arch: linux/amd64 and linux/arm64.
       - name: Delete the digests, now the release is out

@@ -14,10 +14,12 @@ Styri — one offline operator panel for ROS 2 and VDA 5050 robots. See, send an
 Run it on any Linux box on the robots' network (amd64 or arm64):
 
 ```bash
-docker run --rm --network host ghcr.io/styri-dev/styri-core:v2.0.2
+docker run --rm --network host -v styri-data:/var/lib/styri ghcr.io/styri-dev/styri-core:v2.0.2
 ```
 
 Open **http://&lt;this machine's IP&gt;:8080**. Host networking lets Styri see DDS discovery on your LAN. Open source: [read the code](.) before you run it.
+
+Activity is kept in the styri-data volume; removing it erases the history.
 
 **A mixed fleet, no hardware?** One ROS 2 robot and two VDA 5050 vehicles on one map, all simulated:
 
@@ -99,7 +101,7 @@ One container: a small bridge subscribes to your ROS 2 topics and serves a stati
 ## Configuration
 
 Pass settings as environment variables, for example
-`docker run -e ROS_DOMAIN_ID=7 -e STYRI_MIN_VOLTAGE=23.0 --rm --network host ghcr.io/styri-dev/styri-core:v2.0.2`.
+`docker run -e ROS_DOMAIN_ID=7 -e STYRI_MIN_VOLTAGE=23.0 --rm --network host -v styri-data:/var/lib/styri ghcr.io/styri-dev/styri-core:v2.0.2`.
 
 | Variable | Default | |
 |---|---|---|

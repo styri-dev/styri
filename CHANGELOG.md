@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **The install commands keep Activity.** Every `docker run` in the README, the docs and the release
+  notes now mounts `-v styri-data:/var/lib/styri`, so the Activity log and audit trail survive a
+  restart, even with `--rm`. Removing the volume erases the history.
+
 ## v2.0.2
 
 - **Pause on a robot that's already paused is a note, not a warning.** Styri doesn't send it,
