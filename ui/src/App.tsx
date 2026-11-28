@@ -1,11 +1,12 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { type BridgeState, bridgeUrl, useBridge, useNow } from "./bridge";
+import { type BridgeState, bridgeUrl, type RobotModel, useBridge, useNow } from "./bridge";
 import { Banners, Header, StopAllBanner } from "./control/Header";
 import { RobotCard } from "./control/RobotCard";
 import { Activity } from "./tabs/Activity";
 import { Configuration } from "./tabs/Configuration";
 import { Empty } from "./tabs/Empty";
 import { Fleet } from "./tabs/Fleet";
+import { IncidentsLocked } from "./tabs/Incidents";
 import { Login } from "./tabs/Login";
 import { RobotPage } from "./tabs/RobotPage";
 import { SiteMap } from "./tabs/SiteMap";
@@ -14,11 +15,11 @@ import { Users } from "./tabs/Users";
 import { type Access, accessOf, type RobotView, robotView, sorted } from "./view";
 
 const URL = bridgeUrl();
-export const TABS = [["fleet", "Fleet"], ["map", "Map"], ["activity", "Activity"], ["topics", "Topics"]] as const;
+export const TABS = [["fleet", "Fleet"], ["map", "Map"], ["activity", "Activity"], ["incidents", "Incidents"], ["topics", "Topics"]] as const;
 const PHONE = 640;
 const WIDE = 1280; // the fleet list beside the map
 
-export type View = "fleet" | "map" | "activity" | "topics" | "robot" | "login" | "users" | "configuration";
+export type View = "fleet" | "map" | "activity" | "incidents" | "topics" | "robot" | "login" | "users" | "configuration";
 
 /** Send to…: tap the map, then confirm. */
 export interface SendPlan {
@@ -46,6 +47,9 @@ export interface PanelUi {
 export interface PanelPlugin {
   banner?: (ctx: PanelContext) => ReactNode; // under the tabs
   license?: (ctx: PanelContext) => string | undefined; // the line beside FLEET
+  incidents?: (ctx: PanelContext, id?: string) => ReactNode; // the Incidents tab; Core's says what Pilot unlocks
+  settings?: (ctx: PanelContext) => ReactNode; // more on Users and settings, for an admin
+  robotTools?: (ctx: PanelContext, robot: RobotModel) => ReactNode; // more on a robot's page
 }
 
 export interface PanelContext {
@@ -78,7 +82,7 @@ interface Route { view: View; id?: string }
 
 function parseRoute(): Route {
   const [view, id] = location.hash.replace(/^#/, "").split("/");
-  const known: View[] = ["fleet", "map", "activity", "topics", "robot", "login", "users", "configuration"];
+  const known: View[] = ["fleet", "map", "activity", "incidents", "topics", "robot", "login", "users", "configuration"];
   return known.includes(view as View) && (view !== "robot" || id) ? { view: view as View, id: id && decodeURIComponent(id) } : { view: "fleet" };
 }
 
@@ -233,6 +237,7 @@ export function App({ plugin = {} }: { plugin?: PanelPlugin }) {
   else if (view === "users") page = <Users ctx={ctx} />;
   else if (view === "configuration") page = <Configuration ctx={ctx} />;
   else if (view === "activity") page = <Activity ctx={ctx} />;
+  else if (view === "incidents") page = plugin.incidents ? plugin.incidents(ctx, route.id) : <IncidentsLocked ctx={ctx} />;
   else if (view === "topics") page = <Topics ctx={ctx} />;
   else if (view === "robot") page = <RobotPage ctx={ctx} name={route.id!} back={from} />;
   else if (noRobots) page = <Empty ctx={ctx} />;

@@ -64,9 +64,9 @@ jobs:
         working-directory: ui
         run: |
           # Allowed: XML namespace names, React's error-docs link, and links an
-          # operator can click to our docs (never loaded by the page).
+          # operator can click to our docs or pricing (never loaded by the page).
           if grep -ohE 'https?://[^"'"'"' )`]+' dist/index.html dist/assets/* \
-              | grep -vE '^http://www\.w3\.org/|^https://react\.dev/errors|^https://github\.com/styri-dev/styri' ; then
+              | grep -vE '^http://www\.w3\.org/|^https://react\.dev/errors|^https://github\.com/styri-dev/styri|^https://styri\.dev/pricing$' ; then
             echo "::error::Unexpected external URL in the UI bundle"; exit 1
           fi
 

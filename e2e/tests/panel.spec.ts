@@ -136,6 +136,14 @@ test("view-only refuses control commands and the robot stays put", async ({ page
   expect(Math.hypot(after.x - before.x, after.y - before.y)).toBeLessThan(0.01);
 });
 
+test("Incidents says what the Pilot flight recorder unlocks, and records nothing in Core", async ({ page }) => {
+  await page.goto("/#incidents");
+  const box = page.getByTestId("incidents-locked");
+  await expect(box).toContainText("FLIGHT RECORDER · STYRI PILOT");
+  await expect(box).toContainText("the 2 minutes before and 30 seconds after");
+  await expect(box.getByRole("link", { name: "See Styri Pilot →" })).toHaveAttribute("href", "https://styri.dev/pricing");
+});
+
 test("the panel never requests anything from another origin", async ({ page, baseURL }) => {
   const foreign: string[] = [];
   page.on("request", (req) => {

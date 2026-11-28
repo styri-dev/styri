@@ -581,3 +581,9 @@ p { margin: 0; }
   .crow__value { grid-column: 1 / -1; text-align: left; }
   .summary { display: none; }
 }
+
+/* Incidents in Styri Core: what the Pilot flight recorder unlocks. */
+.locked { display: flex; flex-direction: column; gap: 16px; padding: 24px; max-width: 860px; }
+.locked__box { display: flex; flex-direction: column; gap: 12px; padding: 20px; border: 1px solid var(--line-strong); border-radius: var(--r-2); background: var(--surface-1, transparent); }
+.locked__lead { font-size: 18px; font-weight: 600; }
+.locked__list { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; color: var(--text-2); }

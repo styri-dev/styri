@@ -11,6 +11,7 @@ that one is kept for good. The log shows the groups; `every=True` shows each att
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 import threading
 import time
@@ -59,15 +60,23 @@ class AuditLog:
         if "user" not in columns:  # databases from v0.1.0
             self._db.execute("ALTER TABLE events ADD COLUMN user TEXT")
         self.clock = time.time
+        # Each line as it's added: (kind, action, detail). For an extension; a hook must not raise.
+        self.on_record: list = []
 
     def record(self, kind: str, *, client: str | None = None, user: str | None = None,
                action: str | None = None, **detail) -> int:
         """Add a line; returns its id."""
         with self._lock:
-            return self._db.execute(
+            row = self._db.execute(
                 "INSERT INTO events (ts, kind, client, user, action, detail) VALUES (?, ?, ?, ?, ?, ?)",
                 (time.time(), kind, client, user, action, json.dumps(detail) if detail else None),
             ).lastrowid
+        for hook in self.on_record:
+            try:
+                hook(kind, action, {"user": user, **detail})
+            except Exception:  # the log comes first
+                logging.getLogger("styri_bridge").exception("audit on_record hook")
+        return row
 
     def rows(self) -> list[tuple]:
         with self._lock:

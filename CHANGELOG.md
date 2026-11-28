@@ -2,6 +2,10 @@
 
 ## 3.0 (in progress on the v3 branch, not released)
 
+- **Incidents tab.** Styri Core shows what the flight recorder in Styri Pilot does, and records
+  nothing. For editions built on Core: hooks for each robot message (`Monitor.on_raw`) and each
+  fleet update (`on_fleet_built`), who is logged in (`who`, `http_who`), and panel slots for the
+  Incidents tab, a settings section and a robot page tool.
 - **Listen or control, per robot.** One panel can watch some robots and command others:
   each robot in styri.yaml has `mode: listen` (the default, new or existing) or
   `mode: control`. Styri sends a listen robot nothing, whatever asks: the panel shows its

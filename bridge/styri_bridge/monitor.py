@@ -8,6 +8,7 @@ activity log as they happen.
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from collections import deque
@@ -16,6 +17,8 @@ from typing import Any, Callable, Protocol
 
 from .mapping import NoItem, RobotMap, Rule, Value, convert, diag_lookup, extract, suggest
 from .mapping import from_env as mapping_from_env
+
+logger = logging.getLogger("styri_bridge")
 
 # Topics every ROS 2 graph has; they say nothing about the robot.
 INFRA_TOPICS = {"/rosout", "/parameter_events"}
@@ -135,6 +138,9 @@ class Monitor:
         self._overall = None
         # Extra readers of a topic, beyond the tiles (the pose, a Nav2 goal's status).
         self.taps: dict[str, Callable[[Any], None]] = {}
+        # Every message as it arrives: (topic, raw, now). For an extension that keeps history; any thread,
+        # any rate, so a hook must be quick and must not raise.
+        self.on_raw: list[Callable[[str, object, float], None]] = []
         self._graph_announced = False
         self._no_robot_logged = False
         self._missing_logged: set[str] = set()
@@ -166,6 +172,11 @@ class Monitor:
             t.last = now
             t.count += 1
             t.raw = raw
+        for hook in self.on_raw:
+            try:
+                hook(name, raw, now)
+            except Exception:  # a hook must never cost the panel its data
+                logger.exception("on_raw hook")
 
     def mapped(self, name: str, msg: Any, now: float | None = None) -> None:
         """A decoded message (a ROS message, or a dict from the fake robot) on a mapped topic."""

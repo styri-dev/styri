@@ -97,6 +97,9 @@ class Control:
                                 ("USER_ROLE", self._user_role), ("USER_PASSWORD", self._user_password),
                                 ("SWITCHES", self._set_switches)):
             b.actions[action] = lambda s, d, h=handler, a=action: self._admin_only(s, a, d, h)
+        b.logins = True
+        b.who = self._account
+        b.http_who = lambda request: self.accounts.user(token_from(request.headers.get("Cookie")))
         b.view_gate = lambda session: self.switches.anonymous_view or self._account(session) is not None
         b.http_gate = lambda request: self.switches.anonymous_view or \
             self.accounts.valid(token_from(request.headers.get("Cookie")))

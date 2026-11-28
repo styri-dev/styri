@@ -193,6 +193,7 @@ export function RobotPage({ ctx, name, back }: { ctx: PanelContext; name: string
           {v.fresh && <span className={`mono small ${ctx.disc ? "tone-warn" : "text-3"}`}>{v.fresh}</span>}
         </div>
         {access.auth && <ModePanel ctx={ctx} r={r} />}
+        {ctx.plugin.robotTools?.(ctx, r)}
         {!ctx.disc && <MappingBanner rows={snap?.mappings ?? []} />}
         <div className="vitals" style={{ gridTemplateColumns: `repeat(${cols},minmax(0,1fr))` }}>
           {vitals(v, snap).map((t) => (

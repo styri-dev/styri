@@ -282,6 +282,7 @@ export interface BridgeState {
   frozenAt?: number; // Date.now() of the last data before it did
   notShown: NotShown[];
   lastAck?: { action?: string; at: number };
+  ext: Record<string, any>; // messages only an extension reads, by type: the latest of each
 }
 
 const NO_HISTORY: History = { cpuTemp: [], load: [] };
@@ -304,7 +305,7 @@ export function bridgeUrl(): string {
 }
 
 export function useBridge(url: string) {
-  const [state, setState] = useState<BridgeState>({ conn: "connecting", events: [], snapshots: {}, snapshotAt: {}, history: {}, fleet: [], audit: [], users: [], attempts: 0, notShown: [] });
+  const [state, setState] = useState<BridgeState>({ conn: "connecting", events: [], snapshots: {}, snapshotAt: {}, history: {}, fleet: [], audit: [], users: [], attempts: 0, notShown: [], ext: {} });
   const wsRef = useRef<WebSocket | null>(null);
   const connectNow = useRef<() => void>(() => {});
 
@@ -397,6 +398,8 @@ export function useBridge(url: string) {
           case "message":
             setState((s) => ({ ...s, message: msg }));
             break;
+          default:
+            if (typeof msg.type === "string") setState((s) => ({ ...s, ext: { ...s.ext, [msg.type]: msg } }));
         }
       };
 

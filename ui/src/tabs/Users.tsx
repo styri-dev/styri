@@ -136,6 +136,7 @@ export function Users({ ctx }: { ctx: PanelContext }) {
           );
         })}
       </div>
+      {ctx.plugin.settings?.(ctx)}
       <div className="settings">
         <span className="microlabel">SITE SETTINGS</span>
         <div className="setting" data-setting="orders">
