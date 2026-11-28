@@ -32,6 +32,7 @@ function actionsFor(v: RobotView, ctx: PanelContext, where: "map" | "detail") {
   else if (stopOnly(r)) line = "No speed feedback configured: this robot only has Operator stop.";
   else if (!access.command) { main = "login"; line = "Log in as an operator to send commands"; }
   else if (v.key === "stale") { sec = ["details"]; line = `No data for ${seen} s. Stop is still available.`; }
+  else if (v.key === "waiting") { sec = ["details"]; line = "Waiting for its first message. Stop is still available."; }
   else if (v.key === "offline") { sec = ["details"]; line = `${v.reason.split(". ")[0]}. Stop is still available.`; }
   else if (v.driven) { sec = ["details"]; line = `Being driven by ${r.driver}`; }
   else if (r.unsupported) { sec = ["details"]; line = `Unsupported: ${r.unsupported}. Only Operator stop is available.`; }

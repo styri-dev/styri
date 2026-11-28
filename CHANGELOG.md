@@ -22,6 +22,10 @@
 - **Refused commands no longer flood the audit log.** Every attempt is kept for 24 hours;
   each minute also leaves one line per robot and command, with a count, kept for good. Activity
   shows those lines, and "Show every attempt" shows each one. `/audit.jsonl?every=1` exports them.
+- **WAITING, not OK, until a robot's first message** (also in v2.0.3). After Styri starts or
+  restarts, a robot it hasn't heard from yet shows WAITING, "Waiting for first message", greyed,
+  and takes no goals or driving until it reports. For a VDA 5050 vehicle that's its first state,
+  not the retained connection message.
 
 ## Unreleased
 

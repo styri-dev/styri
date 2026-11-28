@@ -123,12 +123,13 @@ function summary(ctx: PanelContext) {
   const { robots, phone } = ctx;
   const n = ctx.noRobots ? 0 : robots.length;
   const count = (k: string[]) => (ctx.noRobots ? [] : robots).filter((v) => k.includes(v.key)).length;
-  const f = count(["fault"]), w = count(["warn"]), s = count(["stale", "offline"]);
+  const f = count(["fault"]), w = count(["warn"]), s = count(["stale", "offline"]), wait = count(["waiting"]);
   const out = [{ t: `${n} robot${n === 1 ? "" : "s"}`, ts: `${n} robot${n === 1 ? "" : "s"}`, g: "", tone: "text-1" }];
   if (f) out.push({ t: `${f} fault`, ts: `${f} fault`, g: "◆", tone: "fault" });
   if (w) out.push({ t: `${w} warning${w > 1 ? "s" : ""}`, ts: `${w} warn`, g: "▲", tone: "warn" });
   if (s) out.push({ t: `${s} stale`, ts: `${s} stale`, g: "◌", tone: "text-3" });
-  if (!f && !w && !s && n && !phone) out.push({ t: "all OK", ts: "all OK", g: "●", tone: "ok" });
+  if (wait) out.push({ t: `${wait} waiting`, ts: `${wait} waiting`, g: "◌", tone: "text-3" });
+  if (!f && !w && !s && !wait && n && !phone) out.push({ t: "all OK", ts: "all OK", g: "●", tone: "ok" });
   return out;
 }
 

@@ -230,3 +230,14 @@ def test_a_topic_mapped_as_never_stale_stays_out_of_the_log():
     clock.t += 60
     m.evaluate()
     assert not any("stopped publishing" in msg for msg in log.msgs())
+
+
+def test_until_the_first_reading_it_says_waiting_not_ok():
+    """After Styri starts, a robot it hasn't heard from yet isn't OK: nothing is known."""
+    m, log, clock = make()
+    assert m.evaluate()["health"] == {"level": "waiting", "line": "Waiting for first message."}
+    m.message("/odom", b"x")  # other topics don't say how it is
+    assert m.evaluate()["health"]["level"] == "waiting"
+    feed(m, clock, seconds=1)
+    assert m.evaluate()["health"] == {"level": "ok", "line": "All systems normal."}
+    assert not any("WAITING" in msg for msg in log.msgs())  # its first message isn't a status change worth logging

@@ -6,7 +6,8 @@ import json
 import pytest
 
 from styri_bridge import mapping
-from styri_bridge.model import Live, RobotView
+from styri_bridge.model import Live, RobotView, is_stale, overlay_health
+from styri_bridge.model import describe as model_describe
 from styri_bridge.monitor import Monitor
 from styri_bridge.sitemap import Graph, GraphError, from_site, to_site
 from styri_bridge.vda import broker, orders, schema
@@ -655,3 +656,20 @@ def test_check_warns_about_vehicles_under_another_interface(monkeypatch):
     text = "\n".join(lines)
     assert "WARN  Interface name" in text
     assert "acme/SN1 publish under 'fleet/uagv', but vda.interface is 'uagv'" in text
+
+
+def test_a_vehicle_online_before_its_first_state_is_waiting_not_ok():
+    """After Styri restarts, the retained connection says ONLINE at once; the first state can take 30 s."""
+    c, view = client()
+    feed(c, "connection", {**header(), "connectionState": "ONLINE"})
+    feed(c, "visualization", {**header(), "agvPosition": {"x": 1.0, "y": 2.0, "theta": 0.0, "mapId": "m", "positionInitialized": True}})
+    assert health(view) == {"level": "waiting", "line": "Waiting for first message."}
+    assert verdict(view) == "WAITING" and is_stale(view, view.monitor.evaluate())
+    feed(c, "state", state())
+    assert health(view)["level"] == "ok" and verdict(view) == "OK"
+
+
+def verdict(view):
+    snap = view.monitor.evaluate()
+    overlay_health(view, snap)
+    return model_describe(view, snap)["verdict"]
