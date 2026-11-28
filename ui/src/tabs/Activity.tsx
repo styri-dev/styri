@@ -45,14 +45,15 @@ export function Activity({ ctx }: { ctx: PanelContext }) {
   const [what, setWhat] = useState("all");
   const [status, setStatus] = useState("all");
   const [open, setOpen] = useState<Record<string, boolean>>({});
+  const [every, setEvery] = useState(false); // each refused attempt, not one line per minute
   const loggedIn = access.loggedIn;
   useEffect(() => {
     if (!loggedIn) return;
-    const ask = () => send({ action: "AUDIT" });
+    const ask = () => send({ action: "AUDIT", ...(every ? { every: true } : {}) });
     ask();
     const t = setInterval(ask, AUDIT_EVERY_MS);
     return () => clearInterval(t);
-  }, [loggedIn, send]);
+  }, [loggedIn, send, every]);
 
   const site = state.hello?.site;
   const rows = useMemo(() => {
@@ -94,10 +95,16 @@ export function Activity({ ctx }: { ctx: PanelContext }) {
         <Pick label="User" value={user} options={[["all", "All"], ...uniq((r) => r.user)]} onChange={setUser} />
         <Pick label="Command" value={what} options={[["all", "All"], ...uniq((r) => (r.cmd ? r.what : "—"))]} onChange={setWhat} />
         <Pick label="Status" value={status} options={[["all", "All"], ["problems", "Refused, Rejected, Failed, Not confirmed"]]} onChange={setStatus} />
+        {loggedIn && (
+          <label className={`filter ${every ? "is-on" : ""}`} title="Refused commands are one line per robot, command and minute. Every attempt is kept for 24 hours.">
+            <input type="checkbox" data-testid="every-attempt" checked={every} onChange={(e) => setEvery(e.target.checked)} />
+            <span>Show every attempt</span>
+          </label>
+        )}
         <span className="spacer" />
         {!phone && (
           <div className="activity__export">
-            {loggedIn && <a className="btn-outline" href="/audit.jsonl">Export JSONL</a>}
+            {loggedIn && <a className="btn-outline" href={every ? "/audit.jsonl?every=1" : "/audit.jsonl"}>Export JSONL</a>}
             <button type="button" className="btn-outline" onClick={exportCsv}>Export CSV</button>
           </div>
         )}

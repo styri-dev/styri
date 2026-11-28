@@ -1,6 +1,7 @@
 import { type CSSProperties, type PointerEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PanelContext, SendPlan } from "../App";
 import type { GraphNode, RobotModel } from "../bridge";
+import { ModeBadge, MODE_LETTER, MODE_WORD, modeOf } from "../control/Mode";
 import { nodeName, PROTOCOL, type RobotView, type VerdictKey } from "../view";
 import { addEdge, addNode, findRoute, type Graph, moveNode, removeEdge, removeNode } from "./graphEdit";
 
@@ -87,7 +88,7 @@ function NoMap({ ctx }: { ctx: PanelContext }) {
           <button key={v.r.name} type="button" className="nomap__row" data-robot={v.r.name} onClick={() => ctx.openRobot(v.r.name)}>
             <span className={`mono nomap__glyph v-${v.key}`}>{v.glyph}</span>
             <span className="flist__two">
-              <span><span className="mono strong">{v.r.name}</span> <span className="xsmall text-3">{[PROTOCOL[v.r.protocol], v.r.vendor].filter(Boolean).join(" · ")}</span></span>
+              <span><span className="mono strong">{v.r.name}</span> <span className="xsmall text-3">{[PROTOCOL[v.r.protocol], MODE_WORD[modeOf(v.r)], v.r.vendor].filter(Boolean).join(" · ")}</span></span>
               <span className={`small ${v.sideTone === "text-2" ? "text-2" : `v-${v.sideTone}`}`}>{v.side}</span>
             </span>
             <span className="mono">{v.battery} %</span>
@@ -107,7 +108,7 @@ function FleetList({ ctx }: { ctx: PanelContext }) {
         <button key={v.r.name} type="button" className={`mapside__row ${ctx.ui.sel === v.r.name ? "is-on" : ""}`} data-pick={v.r.name} onClick={() => ctx.ui.select(v.r.name)}>
           <span className={`mono mapside__glyph v-${v.key}`}>{v.glyph}</span>
           <span className={`flist__two ${v.dim ? "is-dim" : ""}`}>
-            <span className="flist__idline"><span className="mono flist__id">{v.r.name}</span>{v.paused && <span className="flist__paused">❚❚ Paused</span>}</span>
+            <span className="flist__idline"><span className="mono flist__id">{v.r.name}</span><ModeBadge r={v.r} size="sm" />{v.paused && <span className="flist__paused">❚❚ Paused</span>}</span>
             <span className={`flist__side ellipsis ${v.sideTone === "text-2" ? "text-2" : `v-${v.sideTone}`}`}>{v.side}</span>
           </span>
           <span className={`mono flist__bat ${v.dim ? "is-dim" : ""} ${v.batteryLow ? "tone-warn" : ""}`}>{v.battery} %</span>
@@ -414,6 +415,7 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
             onPointerDown={stopEv} onPointerUp={stopEv} onClick={() => ui.select(r.name)}>
             <Marker protocol={r.protocol} kind={v.key} selected={mine} unconfirmed={v.unconfirmed} outline={r.off_graph != null} heading={(-r.pose!.theta * 180) / Math.PI} />
             <span className="marker__inner">{inner}</span>
+            <span className="marker__mode" data-mode={modeOf(r)} data-testid="marker-mode">{MODE_LETTER[modeOf(r)]}</span>
           </button>
         );
       })}
@@ -462,6 +464,12 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
                 <span key={k.label} className="mapkey__item">
                   <span className="mapkey__mark"><Marker protocol={k.protocol} kind={k.kind} outline={k.outline} size={36} heading={-30} /><span className="marker__inner marker__inner--sm">{k.inner}</span></span>
                   {k.label}
+                </span>
+              ))}
+              {(["listen", "control"] as const).map((m) => (
+                <span key={m} className="mapkey__item">
+                  <span className="mapkey__mark"><span className="marker__mode" style={{ position: "static" }} data-mode={m}>{MODE_LETTER[m]}</span></span>
+                  {m === "listen" ? "Listen: another system controls it" : "Control: Styri may command it"}
                 </span>
               ))}
             </div>

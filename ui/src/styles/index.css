@@ -165,6 +165,16 @@ p { margin: 0; }
 .badge-protocol { display: inline-flex; align-items: center; height: 26px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: var(--r-1); font-family: var(--font-mono); font-size: 13px; color: var(--text-2); white-space: nowrap; flex-shrink: 0; }
 .badge-protocol--grid { height: 24px; padding: 0 7px; font-size: 12px; }
 .badge-protocol--sm { height: 22px; padding: 0 6px; font-size: 12px; }
+/* Listen or control: a hollow dot listens (another system commands it), a filled one is Styri's to command. */
+.badge-mode { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: var(--r-1); font-size: 13px; color: var(--text-2); white-space: nowrap; flex-shrink: 0; }
+.badge-mode--grid { height: 24px; padding: 0 7px; font-size: 12px; }
+.badge-mode--sm { height: 22px; padding: 0 6px; font-size: 12px; }
+.badge-mode__dot { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--text-2); box-sizing: border-box; }
+.badge-mode[data-mode="control"] { color: var(--text-1); }
+.badge-mode[data-mode="control"] .badge-mode__dot { background: var(--accent); border-color: var(--accent); }
+.marker__mode { position: absolute; right: 2px; top: 2px; min-width: 15px; height: 15px; padding: 0 2px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line-strong); font-family: var(--font-mono); font-size: 10px; font-weight: 700; line-height: 13px; text-align: center; color: var(--text-2); pointer-events: none; }
+.marker__mode[data-mode="control"] { color: var(--accent); border-color: var(--accent); }
+.btn-main:disabled, .btn-sec:disabled { opacity: 0.45; cursor: not-allowed; }
 .chip-paused { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px; border: 1px solid var(--line-strong); border-radius: var(--r-1); background: var(--surface-3); font-size: 14px; font-weight: 700; white-space: nowrap; }
 .chip-paused--sm { height: 24px; padding: 0 7px; font-size: 13px; }
 .chip-paused--detail { height: 26px; padding: 0 8px; font-size: 13px; }
@@ -209,7 +219,8 @@ p { margin: 0; }
 .ftile__head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .ftile__id { display: flex; align-items: center; gap: 10px; min-width: 0; flex-wrap: wrap; }
 .ftile--grid .ftile__id { gap: 8px; flex-wrap: nowrap; }
-.ftile__name { font-size: 30px; font-weight: 600; line-height: 1; }
+.ftile__name { font-size: 30px; font-weight: 600; line-height: 1; white-space: nowrap; }
+.ftile--big .ftile__head { flex-wrap: wrap; row-gap: 8px; }
 .ftile--grid .ftile__name { font-size: 19px; line-height: inherit; }
 .ftile__fresh { font-family: var(--font-mono); font-size: 14px; white-space: nowrap; }
 .ftile--grid .ftile__fresh { font-size: 12px; }
@@ -453,6 +464,7 @@ p { margin: 0; }
 .activity__export { display: flex; gap: 8px; }
 .filter { position: relative; display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--r-2); font-size: 14px; white-space: nowrap; max-width: 100%; overflow: hidden; }
 .filter.is-on { border-color: var(--accent); background: var(--accent-bg); }
+.filter input[type="checkbox"] { margin: 0; accent-color: var(--accent); cursor: pointer; }
 .filter select { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
 .atable { border: 1px solid var(--line); border-radius: var(--r-3); background: var(--surface-1); }
 .atable__none { padding: 16px; color: var(--text-3); text-align: center; }

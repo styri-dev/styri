@@ -25,6 +25,9 @@ COMMAND_STEPS = ("sent", "accepted", "running", "done")
 ORDER_ERRORS = ("orderError", "orderUpdateError", "validationError", "noRouteError")  # VDA 5050: it won't run this order
 # action_msgs/GoalStatus: accepted, executing and canceling count as active.
 NAV2_STATES = {1: "active", 2: "active", 3: "active", 4: "done", 5: "idle", 6: "failed"}
+# Said wherever a command to a listen robot is refused: on the panel, in the audit log, by a sink.
+LISTEN_ONLY = "Listen only: another system controls this robot. Styri sends it nothing."
+NO_CONTROLS = {"can_teleop": False, "can_waypoint": False, "can_pause": False, "can_cancel": False, "can_stop": False}
 
 
 @dataclass
@@ -85,6 +88,9 @@ class RobotView:
     monitor: Monitor
     live: Live = field(default_factory=Live)
     stop_logged: str | None = None  # the last stop status the Activity log heard about
+    # listen or control. Listen unless styri.yaml (with control on) or an admin says control.
+    # Every way out checks it: the control service, the VDA 5050 client and the ROS 2 sink.
+    control_mode: str = "listen"
 
     @property
     def map(self) -> RobotMap:
@@ -117,6 +123,15 @@ def capabilities(robot: RobotMap, live: Live) -> dict:
             "can_pause": {"startPause", "stopPause"} <= allowed, "can_cancel": "cancelOrder" in allowed,
             # Operator stop stays on whatever the factsheet says: the vehicle may still honor it.
             "can_stop": bool({"startPause", "cancelOrder"} & set(link.instant_actions))}
+
+
+def controlled(view: RobotView) -> bool:
+    return view.control_mode == "control"
+
+
+def allowed(view: RobotView) -> dict:
+    """What may be sent to this robot now: nothing at all to a listen robot."""
+    return capabilities(view.map, view.live) if controlled(view) else dict(NO_CONTROLS)
 
 
 def overlay_health(view: RobotView, snap: dict) -> None:
@@ -275,7 +290,7 @@ def describe(view: RobotView, snap: dict, graph: Graph | None = None, off_limit:
         "off_graph": off_graph(view, pose, graph, off_limit), "mode": live.mode, "load": live.load,
         "task": {"id": live.task_id, "state": "paused" if live.paused and live.task_state == "active" else live.task_state,
                  "last_node": live.last_node, "route": live.route, "nodes_total": live.route_total},
-        "capabilities": capabilities(robot, live),
+        "control_mode": view.control_mode, "capabilities": allowed(view),
         "limits": {"max_linear": robot.link.max_linear, "max_angular": robot.link.max_angular}, "points": [p[0] for p in robot.link.points],
         "vehicle_stop": live.vehicle_stop, "unsupported": live.unsupported, "factsheet": live.factsheet, "stop": stop_status(view),
         "stop_at": live.stop_at, "command": describe_command(live.command),

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { PanelContext, View } from "../App";
 import type { AuditRow, MappingRow, RobotModel, Snapshot } from "../bridge";
+import { ModeBadge, MODE_WORD, modeOf } from "../control/Mode";
 import { TaskPanel } from "../control/RobotCard";
 import { auditView, PROTOCOL, type RobotView } from "../view";
 
@@ -33,7 +34,7 @@ function vitals(v: RobotView, snap?: Snapshot): Tile[] {
 }
 
 function History({ ctx, r }: { ctx: PanelContext; r: RobotModel }) {
-  const [open, setOpen] = useState<Record<number, boolean>>({});
+  const [open, setOpen] = useState<Record<string, boolean>>({});
   const site = ctx.state.hello?.site;
   const shown = (a: AuditRow) => a.robot === r.id && !(a.command === "TELEOP" && (a.payload as any)?.event === "start");
   const rows = ctx.state.audit.filter(shown).slice(-HISTORY_ROWS).reverse();
@@ -124,6 +125,36 @@ function MappingBanner({ rows }: { rows: MappingRow[] }) {
   );
 }
 
+/** Listen or control, and for an admin the switch. The bridge logs each change: who, when, from and to. */
+function ModePanel({ ctx, r }: { ctx: PanelContext; r: RobotModel }) {
+  const [asking, setAsking] = useState(false);
+  const mode = modeOf(r), other = mode === "listen" ? "control" : "listen";
+  const what = mode === "listen" ? "Listen: another system controls this robot. Styri sends it nothing."
+    : "Control: Styri may command this robot.";
+  const change = other === "control"
+    ? "Styri may then send it goals, Pause, Resume, Cancel, Operator stop and Drive. Make sure no other system is giving it orders."
+    : "Styri stops sending it anything. A drive in progress ends now; the robot keeps whatever task it has.";
+  return (
+    <section className="panel modepanel" data-testid="mode-panel" data-mode={mode}>
+      <span className="microlabel">LISTEN OR CONTROL</span>
+      <span className="small">{what}</span>
+      {!ctx.access.admin && <span className="small text-3">Only an admin can change it.</span>}
+      {ctx.access.admin && !asking && (
+        <button type="button" className="btn-outline" data-testid="mode-change" onClick={() => setAsking(true)}>Switch to {MODE_WORD[other].toLowerCase()}</button>
+      )}
+      {ctx.access.admin && asking && (
+        <div className="ask" data-testid="mode-confirm">
+          <div className="ask__text"><span className="ask__title">Switch {r.name} to {MODE_WORD[other].toLowerCase()}?</span><span className="small text-2">{change}</span></div>
+          <div className="ask__btns">
+            <button type="button" className="btn-outline" onClick={() => setAsking(false)}>Cancel</button>
+            <button type="button" className="btn-solid" data-testid="mode-yes" onClick={() => { ctx.send({ action: "SET_MODE", robot: r.id, mode: other }); setAsking(false); }}>Switch to {MODE_WORD[other].toLowerCase()}</button>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function RobotPage({ ctx, name, back }: { ctx: PanelContext; name: string; back: View }) {
   const { state, phone, wide, access, width, ui } = ctx;
   const v = ctx.robots.find((x) => x.r.name === name);
@@ -152,6 +183,7 @@ export function RobotPage({ ctx, name, back }: { ctx: PanelContext; name: string
           <button type="button" className="btn-back" onClick={() => ctx.go(back === "map" ? "map" : "fleet")}>← {backTo}</button>
           <span className="detail__name mono">{r.name}</span>
           <span className="badge-protocol" data-protocol={r.protocol}>{PROTOCOL[r.protocol]}</span>
+          <ModeBadge r={r} />
           {v.paused && <span className="chip-paused chip-paused--detail">❚❚ Paused</span>}
           <span className="small text-3">{[r.vendor, r.model].filter(Boolean).join(" · ")}</span>
         </div>
@@ -160,6 +192,7 @@ export function RobotPage({ ctx, name, back }: { ctx: PanelContext; name: string
           {reason && <span className="verdict__reason">{reason}</span>}
           {v.fresh && <span className={`mono small ${ctx.disc ? "tone-warn" : "text-3"}`}>{v.fresh}</span>}
         </div>
+        {access.auth && <ModePanel ctx={ctx} r={r} />}
         {!ctx.disc && <MappingBanner rows={snap?.mappings ?? []} />}
         <div className="vitals" style={{ gridTemplateColumns: `repeat(${cols},minmax(0,1fr))` }}>
           {vitals(v, snap).map((t) => (

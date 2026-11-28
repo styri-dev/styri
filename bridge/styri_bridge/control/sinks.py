@@ -2,7 +2,8 @@
 
 One RosSink per ROS robot, created only with control on. It publishes only to
 the robot's configured `cmd_vel` and `pause_topic`, and uses only its
-`nav2_action`: the whitelist in styri.yaml.
+`nav2_action`: the whitelist in styri.yaml. A robot in listen mode is sent nothing:
+every method checks, so a sink never publishes for one, whatever called it.
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ import logging
 import math
 
 from ..mapping import RobotMap
+from ..model import LISTEN_ONLY, RobotView, controlled
 from ..sitemap import from_site
 
 logger = logging.getLogger("styri_bridge")
@@ -31,7 +33,7 @@ def _goal_answered(view, done) -> None:
 
 
 class RosSink:
-    def __init__(self, node, robot: RobotMap):
+    def __init__(self, node, view: RobotView, on_refused=None):
         from action_msgs.srv import CancelGoal
         from geometry_msgs.msg import PoseStamped, Twist
         from nav2_msgs.action import NavigateToPose
@@ -39,6 +41,8 @@ class RosSink:
         from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
         from std_msgs.msg import Bool
 
+        robot = view.map
+        self.view, self.on_refused = view, on_refused
         self.robot, self.node, self._Twist, self._Bool = robot, node, Twist, Bool
         self._PoseStamped, self._NavigateToPose, self._CancelGoal = PoseStamped, NavigateToPose, CancelGoal
         link = robot.link
@@ -48,14 +52,23 @@ class RosSink:
         self._nav = ActionClient(node, NavigateToPose, link.nav2_action) if link.nav2_action else None
         self._cancel = node.create_client(CancelGoal, f"{link.nav2_action}/_action/cancel_goal") \
             if link.nav2_action else None
-        logger.warning("Control is ON for %s", robot.name)
+        logger.warning("Control is ON for %s (%s mode now)", robot.name, view.control_mode)
+
+    def _check(self, what: str) -> None:
+        if not controlled(self.view):
+            if self.on_refused:
+                self.on_refused(self.view, what)
+            raise SinkError(LISTEN_ONLY)
 
     def velocity(self, linear: float, angular: float) -> None:
+        if not controlled(self.view):  # streamed at 10-20 Hz and from the watchdog: dropped, not raised
+            return
         msg = self._Twist()
         msg.linear.x, msg.angular.z = linear, angular
         self._vel.publish(msg)
 
     async def goal(self, view, x: float, y: float, theta: float) -> None:
+        self._check("GOAL")
         if self._nav is None or not self._nav.server_is_ready():
             raise SinkError("Nav2 isn't answering on this robot")
         x, y, theta = from_site(x, y, theta, self.robot.link.map_offset)
@@ -68,14 +81,17 @@ class RosSink:
         self._nav.send_goal_async(goal).add_done_callback(lambda done: _goal_answered(view, done))
 
     async def pause(self, view) -> None:
+        self._check("PAUSE")
         self._pause.publish(self._Bool(data=True))
         view.live.paused = True
 
     async def resume(self, view) -> None:
+        self._check("RESUME")
         self._pause.publish(self._Bool(data=False))
         view.live.paused = False
 
     async def cancel(self, view) -> None:
+        self._check("CANCEL")
         if self._cancel is None:
             raise SinkError("this robot has no nav2_action")
         # An empty goal id and stamp cancels every goal, whoever sent it.
@@ -83,6 +99,7 @@ class RosSink:
 
     async def operator_stop(self, view) -> None:
         """Cancel active goals, then zero velocity at 10 Hz for 2 s."""
+        self._check("OPERATOR_STOP")
         if self._cancel is not None:
             self._cancel.call_async(self._CancelGoal.Request())
         if self._vel is not None:

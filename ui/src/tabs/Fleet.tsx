@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { PanelContext } from "../App";
 import { Spinner } from "../control/Header";
+import { ModeBadge, MODE_WORD, modeOf } from "../control/Mode";
 import { TaskLine } from "../control/RobotCard";
 import { PROTOCOL, type RobotView } from "../view";
 
@@ -19,7 +20,10 @@ function BigTile({ v, one, ctx, verdictSize }: { v: RobotView; one: boolean; ctx
       <div className="ftile__head">
         <div className="ftile__id"><span className="ftile__name mono">{r.name}</span>{v.paused && <Paused />}</div>
         {v.fresh && <span className={`ftile__fresh ${ctx.disc ? "tone-warn" : "text-3"}`} data-testid="fresh">{v.fresh}</span>}
-        <span className="badge-protocol" data-protocol={r.protocol}>{PROTOCOL[r.protocol]}</span>
+        <div className="ftile__tags">
+          <span className="badge-protocol" data-protocol={r.protocol}>{PROTOCOL[r.protocol]}</span>
+          <ModeBadge r={r} />
+        </div>
       </div>
       <div className="ftile__body">
         <div className="ftile__left">
@@ -65,6 +69,7 @@ function GridTile({ v, ctx }: { v: RobotView; ctx: PanelContext }) {
         <div className="ftile__tags">
           {v.fresh && <span className={`ftile__fresh ${ctx.disc ? "tone-warn" : "text-3"}`} data-testid="fresh">{v.fresh}</span>}
           <span className="badge-protocol badge-protocol--grid" data-protocol={r.protocol}>{PROTOCOL[r.protocol]}</span>
+          <ModeBadge r={r} size="grid" />
         </div>
       </div>
       <div className="ftile__mid">
@@ -87,13 +92,13 @@ function ListRows({ ctx }: { ctx: PanelContext }) {
   const bg = (v: RobotView) => (v.unconfirmed || v.key === "fault" ? "var(--fault-bg)" : v.key === "warn" ? "var(--warn-bg)" : "transparent");
   return (
     <div className="flist">
-      {!phone && <div className="flist__row flist__row--head"><span /><span>ROBOT</span><span>VERDICT</span><span className="right">BATTERY</span><span>TASK</span><span>PROTOCOL</span></div>}
+      {!phone && <div className="flist__row flist__row--head"><span /><span>ROBOT</span><span>VERDICT</span><span className="right">BATTERY</span><span>TASK</span><span>PROTOCOL · MODE</span></div>}
       {robots.map((v) => phone ? (
         <button key={v.r.name} type="button" className="ftile flist__phone" style={{ background: bg(v) }} data-robot={v.r.name} data-health={v.health} data-task={v.r.task.state}
           onClick={() => ctx.openMap(v.r.name)}>
           <span className={`mono flist__glyph v-${v.key}`}>{v.glyph}</span>
           <span className="flist__two">
-            <span className="flist__idline"><span className="mono flist__id">{v.r.name}</span>{v.paused && <span className="flist__paused">❚❚ Paused</span>}</span>
+            <span className="flist__idline"><span className="mono flist__id">{v.r.name}</span><ModeBadge r={v.r} size="sm" />{v.paused && <span className="flist__paused">❚❚ Paused</span>}</span>
             <span className={`flist__side ellipsis ${v.sideTone === "text-2" ? "text-2" : `v-${v.sideTone}`}`}>{v.side}</span>
           </span>
           <span className={`mono flist__bat ${v.batteryLow ? "tone-warn" : ""}`}>{v.battery} %</span>
@@ -111,7 +116,7 @@ function ListRows({ ctx }: { ctx: PanelContext }) {
             {v.tk?.prog && <span className="mono xsmall text-3 nowrap">{v.tk.prog}</span>}
             {v.t2 && <span className="mono xsmall text-2 nowrap">{v.t2}</span>}
           </span>
-          <span className="mono xsmall text-2 nowrap" data-protocol={v.r.protocol}>{PROTOCOL[v.r.protocol]}</span>
+          <span className="xsmall text-2 nowrap" data-protocol={v.r.protocol}><span className="mono">{PROTOCOL[v.r.protocol]}</span> · <span data-testid="mode-badge" data-mode={modeOf(v.r)}>{MODE_WORD[modeOf(v.r)]}</span></span>
         </button>
       ))}
     </div>

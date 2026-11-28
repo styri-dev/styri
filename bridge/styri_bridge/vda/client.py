@@ -3,6 +3,7 @@
 One asyncio task beside the rclpy bridge. It subscribes to every vehicle on the
 broker, feeds the configured ones' monitors and `Live`, and notes the others
 for `styri check`. With control off it has no way to publish: `send` refuses.
+It refuses too for a vehicle in listen mode: another system gives that one its orders.
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ from urllib.parse import urlsplit
 import aiomqtt
 
 from ..mapping import Settings
-from ..model import RobotView, saw_motion
+from ..model import LISTEN_ONLY, RobotView, controlled, saw_motion
 from ..sitemap import ON_EDGE, Graph, to_site
 from . import orders, schema
 
@@ -89,6 +90,7 @@ class VdaClient:
         self.connected = False
         self.seen_broker = False
         self.on_sent = None  # test hook: (topic, message)
+        self.on_refused = None  # (view, topic): a message for a listen robot was refused, for the audit log
         for v in self.vehicles.values():
             v.view.live.online = False
             v.view.monitor.discovered(list(TOPIC_TYPES.items()), lambda _t: True)
@@ -170,7 +172,8 @@ class VdaClient:
             return
         now = time.monotonic()
         for v in self.vehicles.values():
-            if v.view.live.factsheet is None and v.view.live.online and now >= v.next_factsheet_request \
+            if controlled(v.view) and v.view.live.factsheet is None and v.view.live.online \
+                    and now >= v.next_factsheet_request \
                     and "factsheetRequest" in v.view.map.link.instant_actions:
                 v.next_factsheet_request = now + FACTSHEET_RETRY
                 try:
@@ -365,6 +368,10 @@ class VdaClient:
         """Publish one message, if it's valid. Raises VdaError otherwise."""
         if not self.control:
             raise VdaError("control is off")
+        if not controlled(v.view):  # listen: never published, whatever asked
+            if self.on_refused:
+                self.on_refused(v.view, topic)
+            raise VdaError(LISTEN_ONLY)
         if self.mqtt is None:
             raise VdaError("not connected to the MQTT broker")
         if v.view.live.unsupported and (topic != "instantActions" or not {

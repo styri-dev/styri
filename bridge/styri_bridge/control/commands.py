@@ -5,6 +5,8 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+# Every robot command is control-only: one to a robot in listen mode is refused and logged before anything
+# else (control/service.py). A new one, like a richer manual drive, joins this list and is covered the same way.
 ROBOT_COMMANDS = ("TELEOP", "TELEOP_RELEASE", "GOAL", "PAUSE", "RESUME", "CANCEL", "OPERATOR_STOP")
 FLEET_COMMANDS = ("OPERATOR_STOP_ALL",)
 MAX_NODES = 2000

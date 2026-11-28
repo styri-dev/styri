@@ -46,13 +46,13 @@ class Mqtt:
         self.sent.append((topic, json.loads(payload)))
 
 
-def client(control=True, actions=mapping.INSTANT_ACTIONS, interface="uagv"):
+def client(control=True, actions=mapping.INSTANT_ACTIONS, interface="uagv", mode="control"):
     robot = mapping.RobotMap("agv", values=(mapping.Value("battery", "Battery", "state", "batteryState.batteryCharge",
                                                           "%", "number", 1.0, mapping.Rule(warn_below=25), 35.0),),
                              diagnostics_topic=None, stale_after=35.0,
                              link=mapping.Link(protocol="vda5050", manufacturer="acme", serial="SN1",
                                                instant_actions=actions))
-    view = RobotView(0, "agv", "0", Monitor(Log(), robot))
+    view = RobotView(0, "agv", "0", Monitor(Log(), robot), control_mode=mode)
     c = VdaClient([view], mapping.Settings(interface=interface), Log(), Graph.from_dict(GRAPH), control=control)
     c.mqtt = Mqtt()
     return c, view

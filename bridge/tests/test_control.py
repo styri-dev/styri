@@ -48,10 +48,10 @@ class Sink:
 
 
 FILE = {"control": {"enabled": True}, "robots": [
-    {"name": "a", "namespace": "/a", "cmd_vel": "/a/cmd_vel", "nav2_action": "/a/nav", "pause_topic": "/a/pause",
+    {"name": "a", "mode": "control", "namespace": "/a", "cmd_vel": "/a/cmd_vel", "nav2_action": "/a/nav", "pause_topic": "/a/pause",
      "odom": "/a/odom",
      "max_linear": 0.5, "max_angular": 1.0, "points": [{"name": "dock", "x": 1, "y": 2}]},
-    {"name": "b", "namespace": "/b"},  # view only: nothing whitelisted
+    {"name": "b", "mode": "control", "namespace": "/b"},  # in control, but nothing whitelisted
 ]}
 
 
@@ -94,7 +94,7 @@ async def login(ws):
 
 
 def rows(audit, kind=None):
-    return [r for r in audit.commands() if kind is None or r["kind"] == kind]
+    return [r for r in audit.commands(every=True) if kind is None or r["kind"] == kind]
 
 
 def test_commands_need_a_login_and_viewing_does_not():
@@ -103,7 +103,7 @@ def test_commands_need_a_login_and_viewing_does_not():
             hello = json.loads(await ws.recv())
             assert hello["control"] == {"enabled": True, "available": True, "logged_in": False, "user": None,
                                         "needs_setup": False, "session_hours": 8.0, "stop_requires_login": False,
-                                        "anonymous_view": True}
+                                        "anonymous_view": True, "styri_orders": False}
             for msg in ({"action": "TELEOP", "robot": "a", "linear": 0.1, "angular": 0},
                         {"action": "GOAL", "robot": "a", "x": 1, "y": 1}, {"action": "PAUSE", "robot": "a"},
                         {"action": "RESUME", "robot": "a"}, {"action": "CANCEL", "robot": "a"}):

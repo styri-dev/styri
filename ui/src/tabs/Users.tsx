@@ -83,11 +83,13 @@ export function Users({ ctx }: { ctx: PanelContext }) {
   const { state, send, phone, now } = ctx;
   const [ask, setAsk] = useState<Ask | null>(null);
   const [adding, setAdding] = useState(false);
-  const [switchAsk, setSwitchAsk] = useState<"control" | "anonymous" | null>(null);
+  const [switchAsk, setSwitchAsk] = useState<"control" | "anonymous" | "orders" | null>(null);
   useEffect(() => { send({ action: "USERS" }); }, [send]);
   const control = state.control!;
   const anonymous = control.anonymous_view !== false;
-  const error = state.notice?.action?.match(/^(USER|SWITCHES)/) ? state.notice.text : "";
+  const orders = !!control.styri_orders;
+  const inControl = ctx.robots.filter((v) => v.r.control_mode === "control").length;
+  const error = state.notice?.action?.match(/^(USER|SWITCHES|SITE_ORDERS)/) ? state.notice.text : "";
   // The bridge answers with the new list: only then does a form close.
   useEffect(() => { setAdding(false); setAsk(null); }, [state.users]);
   const apply = (message: Record<string, unknown>) => send(message);
@@ -135,6 +137,30 @@ export function Users({ ctx }: { ctx: PanelContext }) {
         })}
       </div>
       <div className="settings">
+        <span className="microlabel">SITE SETTINGS</span>
+        <div className="setting" data-setting="orders">
+          <div className="setting__row">
+            <div className="setting__text">
+              <span className="setting__title">Styri gives the orders on this site</span>
+              <span className="small text-2">On: every robot is in control mode, so Styri can command it. Off: every robot is in listen mode, and Styri sends it nothing. You can still switch any single robot on its own page afterwards. Now {inControl} of {ctx.robots.length} robot{ctx.robots.length === 1 ? "" : "s"} in control.</span>
+            </div>
+            <Toggle testid="switch-orders" on={orders} onClick={() => setSwitchAsk("orders")} />
+          </div>
+          {switchAsk === "orders" && (
+            <div className="warnask" data-testid="switch-confirm">
+              <div className="warnask__text">
+                <span className="warnask__title">▲ {orders ? "Turn off Styri gives the orders?" : "Turn on Styri gives the orders?"}</span>
+                <span className="small">{orders
+                  ? "Every robot on this site goes into listen mode. Styri stops sending them anything: no orders, no Pause, no Operator stop. A drive in progress ends now. Do this when another system gives them their orders."
+                  : "Styri will be able to send orders, pause and stop every robot on this site. Only do this if no other system controls them."}</span>
+              </div>
+              <div className="ask__btns">
+                <button type="button" className="btn-small" onClick={() => setSwitchAsk(null)}>Cancel</button>
+                <button type="button" className="btn-warn" data-testid="switch-orders-yes" onClick={() => { setSwitchAsk(null); apply({ action: "SITE_ORDERS", on: !orders }); }}>{orders ? "Turn off: every robot listens" : "Turn on: Styri controls every robot"}</button>
+              </div>
+            </div>
+          )}
+        </div>
         <span className="microlabel">CONTROL SETTINGS</span>
         <div className="setting" data-setting="control">
           <div className="setting__row">

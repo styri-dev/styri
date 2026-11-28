@@ -1,5 +1,24 @@
 # Changelog
 
+## 3.0 (in progress on the v3 branch, not released)
+
+- **Listen or control, per robot.** One panel can watch some robots and command others:
+  each robot in styri.yaml has `mode: listen` (the default, new or existing) or
+  `mode: control`. Styri sends a listen robot nothing, whatever asks: the panel shows its
+  controls off with a note, the bridge refuses and logs any command to it, and the VDA 5050
+  client and the ROS 2 publisher refuse it again. An admin can switch a robot on its page;
+  each change is in the audit log with who, when, and the old and new mode. A view-only
+  panel (`control.enabled: false`) still means every robot listens.
+- **Upgrading a V2 site that uses control: set your robots to control.** Every robot starts in
+  listen after the upgrade, so Styri sends nothing until you do. Add `mode: control` to each
+  robot in styri.yaml, switch them on their pages, or turn on the site setting below.
+- **Site setting: "Styri gives the orders on this site".** On Users and settings, an admin can
+  put every robot in control at once, after a confirmation that says what it means; off puts
+  them all back in listen. Single robots can still be switched afterwards. Logged in the audit log.
+- **Refused commands no longer flood the audit log.** Every attempt is kept for 24 hours;
+  each minute also leaves one line per robot and command, with a count, kept for good. Activity
+  shows those lines, and "Show every attempt" shows each one. `/audit.jsonl?every=1` exports them.
+
 ## Unreleased
 
 - **The install commands keep Activity.** Every `docker run` in the README, the docs and the release

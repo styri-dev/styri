@@ -8,6 +8,10 @@ Stopping is the safe direction, so with control on, whoever sees a problem can
 stop a robot without logging in, unless `control.stop_requires_login` says no.
 Anything that undoes a stop (resume, a new goal, teleop) always needs the login.
 
+Each robot is in listen or control mode. A listen robot is sent nothing, whatever
+asks: the command is refused here and logged, and the VDA 5050 client and the ROS 2
+sink refuse it again on their own. Only an admin changes a robot's mode.
+
 Operator stop is a software stop. It is not an emergency stop or a safety function.
 """
 
@@ -23,12 +27,15 @@ from urllib.parse import parse_qs, urlsplit
 
 from websockets.exceptions import ConnectionClosed
 
-from ..model import COMMAND_STEPS, Command, RobotView, advance, capabilities, held_goal_step, is_stale, next_step, stop_over, stop_sent
+from ..mapping import MODES
+from ..model import (COMMAND_STEPS, LISTEN_ONLY, Command, RobotView, advance, allowed, controlled, held_goal_step,
+                     is_stale, next_step, stop_over, stop_sent)
 from ..server import MAX_MESSAGE, MAX_MESSAGE_LOGGED_IN, BridgeServer, Session, peer_ip
 from ..sitemap import Graph, GraphError
 from . import commands
 from .auth import ADMIN, ANONYMOUS, OPERATOR, AccountError, Accounts, Switches, User, token_from
 from .commands import CommandError
+from .modes import Modes
 from .sinks import LogSink, RosSink
 from .teleop import Teleop
 
@@ -52,13 +59,14 @@ class Refused(Exception):
 
 class Control:
     def __init__(self, bridge: BridgeServer, accounts: Accounts | None = None, sinks: dict | None = None, vda=None,
-                 switches: Switches | None = None):
+                 switches: Switches | None = None, modes: Modes | None = None):
         self.bridge = bridge
         self.audit = bridge.audit
         settings = bridge.cfg.mapping.settings
         folder = None if bridge.cfg.audit_db == ":memory:" else Path(bridge.cfg.audit_db).parent
         self.accounts = accounts or Accounts(str(folder / "users.json") if folder else None, settings.session_hours)
         self.switches = switches or Switches(str(folder / "switches.json") if folder else None)
+        self.modes = modes or Modes(str(folder / "modes.json") if folder else None)
         self.teleop = Teleop()
         self.sinks: dict[int, object] = dict(sinks or {})
         self.vda = vda
@@ -80,6 +88,11 @@ class Control:
         b.actions["SESSION_KEEP"] = self._session_keep
         b.actions["AUDIT"] = self._audit_rows
         b.actions["GRAPH_SAVE"] = self._graph_save
+        b.actions["SET_MODE"] = self._set_mode
+        b.actions["SITE_ORDERS"] = self._site_orders
+        b.start_mode = lambda view: self.modes.start(view.name, b.file_mode(view))
+        for view in b.robots:  # already built when Styri starts; build_robots() does the rest
+            view.control_mode = b.start_mode(view)
         for action, handler in (("USERS", self._users), ("USER_ADD", self._user_add), ("USER_REMOVE", self._user_remove),
                                 ("USER_ROLE", self._user_role), ("USER_PASSWORD", self._user_password),
                                 ("SWITCHES", self._set_switches)):
@@ -89,6 +102,7 @@ class Control:
             self.accounts.valid(token_from(request.headers.get("Cookie")))
         if self.vda is not None:
             self.vda.control = self.switches.control
+            self.vda.on_refused = self._sink_refused
         b.routes["/api/session"] = self._set_cookie
         b.routes["/api/logout"] = self._clear_cookie
         b.routes["/audit.jsonl"] = self._export
@@ -105,7 +119,12 @@ class Control:
         self.teleop.start()
 
     def _ros_node(self, view: RobotView, node) -> None:
-        self.sinks[view.index] = RosSink(node, view.map)
+        self.sinks[view.index] = RosSink(node, view, self._sink_refused)
+
+    def _sink_refused(self, view: RobotView, what: str) -> None:
+        """The last line: a sink was asked to send to a listen robot. Never expected; logged if it happens."""
+        self.audit.refuse(action=what, robot=view.id, reason=LISTEN_ONLY, source="sink")
+        logger.warning("Refused to send %s to %s: it's in listen mode", what, view.name)
 
     def _sink(self, view: RobotView):
         if view.map.link.protocol == "vda5050":
@@ -134,7 +153,8 @@ class Control:
         return {"enabled": self.switches.control, "available": True, "logged_in": user is not None,
                 "user": {"name": user.name, "role": user.role} if user else None,
                 "needs_setup": self.accounts.needs_setup, "session_hours": self.accounts.lifetime / 3600,
-                "stop_requires_login": self.stop_requires_login, "anonymous_view": self.switches.anonymous_view}
+                "stop_requires_login": self.stop_requires_login, "anonymous_view": self.switches.anonymous_view,
+                "styri_orders": self.modes.styri_orders}
 
     def _account(self, session: Session, touch: bool = False) -> User | None:
         return self.accounts.user(session.data.get("token"), touch=touch)
@@ -150,7 +170,7 @@ class Control:
 
     def _reject(self, session: Session, command: str, reason: str, robot: str | None = None, payload=None,
                 **extra) -> dict:
-        self.audit.record("command_rejected", client=session.client, user=self._user(session), action=command,
+        self.audit.refuse(client=session.client, user=self._user(session), action=command,
                           robot=robot, payload=payload, reason=reason, user_agent=self._agent(session))
         return {"type": "error", "action": command, "robot": robot, "error": reason, **extra}
 
@@ -253,7 +273,8 @@ class Control:
         if self._account(session) is None:
             return {"type": "error", "action": "AUDIT", "error": "Log in to see the audit log."}
         robot = data.get("robot") if isinstance(data.get("robot"), str) else None
-        return {"type": "audit", "robot": robot, "rows": self.audit.commands(robot, AUDIT_ROWS)}
+        every = data.get("every") is True  # each refused attempt, not the per-minute groups
+        return {"type": "audit", "robot": robot, "every": every, "rows": self.audit.commands(robot, AUDIT_ROWS, every=every)}
 
     def _export(self, connection, request):
         client = peer_ip(connection, request)
@@ -261,7 +282,8 @@ class Control:
             self.audit.record("auth_rejected", client=client, path="/audit.jsonl")
             return connection.respond(HTTPStatus.UNAUTHORIZED, "log in first\n")
         self.audit.record("audit_export", client=client, user=self.accounts.user(token_from(request.headers.get("Cookie"))).name)
-        body = "".join(json.dumps(row) + "\n" for row in self.audit.commands())
+        every = parse_qs(urlsplit(request.path).query).get("every") == ["1"]
+        body = "".join(json.dumps(row) + "\n" for row in self.audit.commands(every=every))
         response = connection.respond(HTTPStatus.OK, body)
         del response.headers["Content-Type"]
         response.headers["Content-Type"] = "application/x-ndjson"
@@ -325,7 +347,8 @@ class Control:
                 continue
         if changed:
             self.bridge.publish_threadsafe({"type": "switches", "enabled": self.switches.control,
-                                            "anonymous_view": self.switches.anonymous_view})
+                                            "anonymous_view": self.switches.anonymous_view,
+                                            "styri_orders": self.modes.styri_orders})
         return changed
 
     # ---- the node graph ---------------------------------------------------------
@@ -361,12 +384,79 @@ class Control:
 
     # ---- commands -------------------------------------------------------------
 
-    def _view(self, data: dict) -> RobotView:
+    def _find(self, data: dict) -> RobotView | None:
         wanted = data.get("robot")
-        for view in self.bridge.robots:
-            if view.id == wanted or (type(wanted) is int and view.index == wanted):
-                return view
-        raise Refused(f"no robot {str(wanted)[:64]!r} on this panel")
+        return next((v for v in self.bridge.robots if v.id == wanted or (type(wanted) is int and v.index == wanted)), None)
+
+    def _view(self, data: dict) -> RobotView:
+        view = self._find(data)
+        if view is None:
+            raise Refused(f"no robot {str(data.get('robot'))[:64]!r} on this panel")
+        return view
+
+    # ---- listen or control: admins only -------------------------------------------
+
+    async def _set_mode(self, session: Session, data: dict) -> dict:
+        user = self._account(session, touch=True)
+        robot = data.get("robot") if isinstance(data.get("robot"), str) else None
+        payload = {"mode": data.get("mode")}
+        if user is None or not user.can(ADMIN):
+            return self._reject(session, "SET_MODE", "Log in as an admin to change a robot's mode.", robot, payload)
+        view, mode = self._find(data), data.get("mode")
+        if view is None:
+            return self._reject(session, "SET_MODE", f"no robot {str(robot)[:64]!r} on this panel", robot, payload)
+        if mode not in MODES:
+            return self._reject(session, "SET_MODE", "Mode is listen or control.", view.id, payload)
+        if mode == view.control_mode:
+            return {"type": "ack", "action": "SET_MODE", "robot": view.id, "note": f"Already {mode}. Nothing changed."}
+        self._change_mode(session, user.name, view, mode)
+        self.bridge.publish_threadsafe(self.bridge.fleet())
+        return {"type": "ack", "action": "SET_MODE", "robot": view.id}
+
+    def _change_mode(self, session: Session, who: str, view: RobotView, mode: str, by: str | None = None) -> None:
+        """One robot into listen or control, kept, and in the audit log: who, when, from and to."""
+        old = view.control_mode
+        if mode == "listen":
+            self._hand_over(view)
+        view.control_mode = mode
+        self.modes.set(view.name, mode, self.bridge.file_mode(view))
+        self.audit.record("command", client=session.client, user=who, action="SET_MODE", robot=view.id,
+                          payload={"from": old, "to": mode, **({"by": by} if by else {})}, user_agent=self._agent(session))
+        words = "Styri may command it" if mode == "control" else "Styri sends it nothing"
+        view.monitor.activity.add("state", f"Mode set to {mode} by {who}: {words}", "control")
+
+    async def _site_orders(self, session: Session, data: dict) -> dict:
+        """"Styri gives the orders on this site": on puts every robot in control, off every robot in listen.
+        Each robot can still be switched on its own afterwards."""
+        user = self._account(session, touch=True)
+        on = data.get("on")
+        if user is None or not user.can(ADMIN):
+            return self._reject(session, "SITE_ORDERS", "Log in as an admin to change site settings.", payload={"on": on})
+        if not isinstance(on, bool):
+            return self._reject(session, "SITE_ORDERS", "Turn it on or off.", payload={"on": on})
+        mode = "control" if on else "listen"
+        changed = [v for v in self.bridge.robots if v.control_mode != mode]
+        for view in changed:
+            self._change_mode(session, user.name, view, mode, by="site setting")
+        old = self.modes.styri_orders
+        self.modes.set_site(on)
+        self.audit.record("command", client=session.client, user=user.name, action="SITE_ORDERS",
+                          payload={"from": old, "to": on, "robots": [v.id for v in changed]}, user_agent=self._agent(session))
+        self.bridge.activity.add("warning" if on else "state",
+                                 f"{user.name} turned {'on' if on else 'off'} Styri gives the orders on this site: "
+                                 f"every robot is now in {mode}", "control")
+        self.bridge.publish_threadsafe(self.bridge.fleet())
+        self.bridge.publish_threadsafe({"type": "switches", "enabled": self.switches.control,
+                                        "anonymous_view": self.switches.anonymous_view, "styri_orders": on})
+        return {"type": "ack", "action": "SITE_ORDERS", "control": self._status(session)}
+
+    def _hand_over(self, view: RobotView) -> None:
+        """Into listen: end Styri's own sending now. A joystick lets go; a stop stops repeating.
+        The robot keeps what it was doing: its orders now come from the other system."""
+        self.teleop.release(view.index, "listen")
+        self.stopping.discard(view.index)
+        if self.vda is not None and view.map.link.protocol == "vda5050":
+            self.vda.vehicle(view).stop_until = 0.0
 
     def _stale(self, view: RobotView) -> bool:
         snap = self.bridge._snapshots.get(view.index) or self.bridge.snapshot(view.index)
@@ -374,7 +464,9 @@ class Control:
 
     def _allow(self, view: RobotView, action: str) -> None:
         """The whitelist: what this robot's styri.yaml entry allows."""
-        caps = capabilities(view.map, view.live)
+        if not controlled(view):
+            raise Refused(LISTEN_ONLY)
+        caps = allowed(view)
         need = {"TELEOP": "can_teleop", "TELEOP_RELEASE": "can_teleop", "GOAL": "can_waypoint", "PAUSE": "can_pause",
                 "RESUME": "can_pause", "CANCEL": "can_cancel", "OPERATOR_STOP": "can_stop"}[action]
         if not caps[need]:
@@ -388,6 +480,9 @@ class Control:
         payload = {k: v for k, v in data.items() if k not in ("action", "robot", "id")}
         robot = data.get("robot") if isinstance(data.get("robot"), str) else None
         user = self._account(session, touch=True)
+        target = self._find(data)
+        if target is not None and not controlled(target):
+            return self._reject(session, action, LISTEN_ONLY, target.id, payload)
         refused = self._refusal(user, action)
         if refused:
             return self._reject(session, action, refused, robot, payload)
@@ -548,7 +643,7 @@ class Control:
         refused = self._refusal(self._account(session, touch=True), "OPERATOR_STOP_ALL")
         if refused:
             return self._reject(session, "OPERATOR_STOP_ALL", refused)
-        robots = [v for v in self.bridge.robots if capabilities(v.map, v.live)["can_stop"]]
+        robots = [v for v in self.bridge.robots if allowed(v)["can_stop"]]  # control robots only
         self.bridge.stop_all_run = {"id": self.audit.record("stop_all", client=session.client, user=self._user(session)),
                                     "robots": {v.name: "sent" for v in robots}}
         results = await asyncio.gather(*(self._robot_command(session, "OPERATOR_STOP", {"robot": v.id}) for v in robots))

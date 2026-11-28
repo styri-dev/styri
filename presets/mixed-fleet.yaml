@@ -15,6 +15,7 @@ vda:
 robots:
   - name: amr-01
     protocol: ros2
+    mode: listen                       # or control: Styri may command it (needs control.enabled)
     namespace: /amr01
     cmd_vel: /amr01/cmd_vel
     nav2_action: /amr01/navigate_to_pose
@@ -24,6 +25,7 @@ robots:
     max_angular: 1.0
   - name: agv-07
     protocol: vda5050
+    mode: listen                       # or control: Styri may command it (needs control.enabled)
     manufacturer: acme
     serial: "SN-0007"
     username: agv07

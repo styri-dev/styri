@@ -212,6 +212,18 @@ class BridgeServer:
                            "link": PRICING} for r in listed[self.robot_limit:]]
         for robot in self.not_shown:
             self.activity.add("warning", f"{robot['name']}: {robot['reason']}", "configuration")
+        for view in self.robots:
+            view.control_mode = self.start_mode(view)
+
+    def start_mode(self, view: RobotView) -> str:
+        """The mode a robot starts in. Without control (a view-only panel) every robot listens;
+        control (control/service.py) replaces this with styri.yaml's mode and the panel's saved choice."""
+        return "listen"
+
+    @staticmethod
+    def file_mode(view: RobotView) -> str:
+        """The mode styri.yaml gives a robot."""
+        return view.map.link.mode
 
     def _tap(self, view: RobotView) -> None:
         """Have the robot's ROS topics feed its live model."""
@@ -416,7 +428,7 @@ class BridgeServer:
             return {"type": "error", "error": str(exc)}
         if action in self.actions:
             return await self.actions[action](session, data)
-        self.audit.record("command_rejected", client=session.client, action=action[:64], reason="unknown command or control off")
+        self.audit.refuse(client=session.client, action=action[:64], reason="unknown command or control off")
         return {"type": "error", "action": action[:64], "error": READ_ONLY}
 
     async def _select(self, topic: str, robot: int = 0) -> dict:

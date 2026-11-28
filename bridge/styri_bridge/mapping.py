@@ -40,6 +40,10 @@ shape, with any top-level sections as shared defaults. An entry also takes
 flat keys (`name`, `protocol`, `namespace`, `cmd_vel`, ...), and the file takes
 `site:`, `control:` and `vda:`. Styri Core shows the first three robots; Styri
 Pilot up to its license.
+
+Each entry has a `mode`: `listen` (the default) or `control`. Styri sends a
+listen robot nothing, whatever asks it to: another system gives it its orders.
+Only `control` robots take commands, and only with `control.enabled: true`.
 """
 
 from __future__ import annotations
@@ -62,8 +66,10 @@ SITE_SECTIONS = {"site", "control", "vda"}  # the whole file's, never one robot'
 ROBOT_KEYS = {"name", "protocol", "namespace", "domain_id", "vendor", "model", "cmd_vel", "nav2_action", "pose", "odom",
               "velocity",
               "pause_topic", "max_linear", "max_angular", "manufacturer", "serial", "username", "password_env",
-              "map_offset", "instant_actions", "points"}
+              "map_offset", "instant_actions", "points", "mode"}
 PROTOCOLS = ("ros2", "vda5050")
+# listen: Styri watches and sends this robot nothing (another system gives it orders). control: Styri may command it.
+MODES = ("listen", "control")
 KINDS = {"number", "text", "bool"}
 INSTANT_ACTIONS = ("startPause", "stopPause", "cancelOrder", "factsheetRequest")
 # VDA 5050 asks for a state message at least every 30 s, so silence below that is normal.
@@ -129,6 +135,7 @@ class Value:
 class Link:
     """How Styri reaches a robot, beyond the values it shows."""
     protocol: str = "ros2"
+    mode: str = "listen"  # as styri.yaml sets it; the panel may change it (control/modes.py)
     vendor: str | None = None
     model: str | None = None
     # ROS 2: what may be sent (the whitelist), and where the pose comes from.
@@ -493,13 +500,17 @@ def _link(data: dict, where: str, problems: list[str], namespace: str) -> Link:
     if protocol not in PROTOCOLS:
         problems.append(f"{where}protocol: one of {', '.join(PROTOCOLS)}")
         protocol = "ros2"
+    mode = r.str("mode", "listen")
+    if mode not in MODES:
+        problems.append(f"{where}mode: listen or control")
+        mode = "listen"
 
     def topic(key):
         return resolve(r.topic(key), namespace) if r.has(key) else None
 
     offset = _Reader(data.get("map_offset"), f"{where}map_offset", problems, {"x", "y", "theta"})
     limits = (r.num("max_linear", Link.max_linear, positive=True), r.num("max_angular", Link.max_angular, positive=True))
-    common = dict(protocol=protocol, vendor=r.str("vendor"), model=r.str("model"), max_linear=limits[0],
+    common = dict(protocol=protocol, mode=mode, vendor=r.str("vendor"), model=r.str("model"), max_linear=limits[0],
                   max_angular=limits[1], points=_points(data.get("points"), f"{where}points", problems),
                   map_offset=(offset.num("x", 0.0), offset.num("y", 0.0), offset.num("theta", 0.0)))
     ros_only = [k for k in ("cmd_vel", "nav2_action", "pause_topic", "pose", "odom", "velocity") if r.has(k)]

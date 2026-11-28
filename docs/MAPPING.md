@@ -245,6 +245,7 @@ vda:
 robots:
   - name: amr-01
     protocol: ros2
+    mode: control                    # listen (the default) or control: see Listen or control
     namespace: /amr01
     cmd_vel: /amr01/cmd_vel          # what control may publish to
     nav2_action: /amr01/navigate_to_pose
@@ -257,6 +258,7 @@ robots:
       - {name: Dock, x: 0, y: 0}
   - name: agv-07
     protocol: vda5050
+    mode: listen                     # another system gives it its orders; Styri only watches it
     manufacturer: acme
     serial: "SN-0007"
     username: agv07                  # its login on the bundled broker
@@ -274,6 +276,26 @@ switches: robot control, and anonymous viewing, which when off means nothing is 
 to a browser until it logs in. Admins do this on the Users screen, or in the terminal
 with `styri users`, inside the Styri container. All of it needs `control.enabled: true`.
 `STYRI_ADMIN_PASSWORD` sets the `admin` account's password at each start.
+
+**Listen or control.** Each robot has a `mode`. `listen`, the default for every robot,
+means Styri watches it and sends it nothing: another system, such as the site's fleet
+manager, gives it its orders. `control` means Styri may command it. One site can have
+both. On the panel each robot shows a small Listen or Control marker; a listen robot's
+Send, Pause, Resume, Operator stop and Drive are there but off, with a note saying
+another system controls it, and Stop all leaves it alone. The bridge enforces it, not
+only the screen: any command to a listen robot is refused and logged, whatever sends it,
+and the VDA 5050 client and the ROS 2 publisher refuse it again on their own. That
+includes the factsheet request Styri would otherwise send by itself. An admin can switch
+a robot on its page in the panel, or every robot at once with the site setting
+**Styri gives the orders on this site** (on Users and settings: on puts every robot in
+control, off puts them all in listen; single robots can still be switched afterwards).
+Each change is in the audit log (who, when, the old and the new mode) and is kept in the data volume across restarts, until the robot's
+`mode` in styri.yaml changes, which then wins. With `control.enabled: false` (a view-only
+panel) every robot listens, whatever its `mode` says.
+
+**Refused commands** are in the audit log twice: every attempt, kept for 24 hours, and one
+line per robot, command and minute with a count, kept for good. Activity shows the per-minute
+lines; **Show every attempt** shows each one.
 
 **Whitelist.** Control sends only to what the file names: each ROS robot's
 `cmd_vel`, `nav2_action` and `pause_topic`, and each VDA robot's

@@ -178,6 +178,8 @@ def control_lines(settings: mapping.Settings, robots: list[mapping.RobotMap], mo
                           "not set. Set STYRI_ADMIN_PASSWORD, or use the first-run screen.")]
     for r in robots:
         link = r.link
+        lines.append((True, f"{r.name} mode", "control: Styri may command it" if link.mode == "control" else
+                      "listen: Styri sends it nothing (an admin can switch it on the panel)"))
         if link.protocol != "ros2":
             continue
         topics = sorted(monitors[r.name].topics) if r.name in monitors else []
@@ -218,6 +220,8 @@ def run(path: str | None, seconds: float = 5.0, out: Out = print) -> int:
         robots, notes = [mapping.from_env()], []
     for note in notes:
         out(f"Note: {note}")
+    if not settings.control and any(r.link.mode == "control" for r in robots):
+        out("Note: control.enabled is false, so every robot listens, whatever its mode says.")
 
     vda_robots = [r for r in robots if r.link.protocol == "vda5050"]
     robots = [r for r in robots if r.link.protocol == "ros2"]

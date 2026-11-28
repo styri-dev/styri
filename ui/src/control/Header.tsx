@@ -166,7 +166,7 @@ export function Header({ ctx, bare, hideStrip }: { ctx: PanelContext; bare?: boo
         </div>
         {!bare && !wall && (
           <div className="header__right">
-            {access.stop && robots.length > 0 && !ctx.noRobots && view !== "login" && <StopAll ctx={ctx} />}
+            {access.stop && robots.some((v) => v.r.control_mode === "control") && !ctx.noRobots && view !== "login" && <StopAll ctx={ctx} />}
             {access.loggedIn || !access.auth ? <Menu ctx={ctx} /> : needsLogin &&
               <button type="button" className="btn-outline btn-outline--header" data-testid="log-in" onClick={() => ctx.go("login")}>Log in</button>}
           </div>

@@ -94,7 +94,8 @@ const STOP_LOOK: Record<string, Pick<CommandView, "label" | "glyph" | "tone"> & 
 };
 
 export function commandView(status: string, steps: string[] | undefined, stop: boolean): CommandView {
-  const look = (stop ? STOP_LOOK : LOOK)[status] ?? LOOK.sent;
+  // A stop has its own words for its steps; a refused one is worded like any refused command, never "Sent".
+  const look = (stop ? { ...LOOK, ...STOP_LOOK } : LOOK)[status] ?? LOOK.sent;
   const ended = !["sent", "accepted", "running", "paused"].includes(status);
   if (status === "refused") {
     return { ...look, spin: false, ended, bars: [], chain: [{ label: "Refused by Styri · never sent to the robot", tone: look.tone, strong: true }] };
@@ -135,6 +136,8 @@ export function verbOf(action: string, node: string | null | undefined, site: Si
     case "USER_ROLE": return "Role changed";
     case "USER_PASSWORD": return "Password reset";
     case "SWITCHES": return "Control settings";
+    case "SET_MODE": return "Mode changed";
+    case "SITE_ORDERS": return "Styri gives the orders";
     default: return action;
   }
 }
@@ -144,7 +147,7 @@ export function auditView(row: AuditRow, site: Site | undefined) {
   const p = (row.payload ?? {}) as Record<string, any>;
   const nodes = Array.isArray(p.nodes) ? p.nodes : [];
   const verb = verbOf(row.command, p.node ?? nodes[nodes.length - 1], site, p.point);
-  const status = row.status ?? (row.command === "TELEOP" || row.command === "GRAPH_SAVE" ? "done" : undefined);
+  const status = row.status ?? (["TELEOP", "GRAPH_SAVE", "SET_MODE", "SITE_ORDERS"].includes(row.command) ? "done" : undefined);
   const stop = row.command === "OPERATOR_STOP";
   const cmd = status ? commandView(status, row.steps, stop) : null;
   let note = row.reason ?? "";
@@ -152,6 +155,9 @@ export function auditView(row: AuditRow, site: Site | undefined) {
     note = p.seconds < 60 ? `${p.seconds} s` : `${Math.floor(p.seconds / 60)} min ${p.seconds % 60} s`;
   }
   if (row.command === "GRAPH_SAVE") note = `${p.nodes} nodes, ${p.edges} edges`;
+  if (row.command === "SET_MODE" && p.from) note = `${p.from} → ${p.to}${p.by ? ` (${p.by})` : ""}`;
+  if (row.command === "SITE_ORDERS") note = `${p.to ? "On: every robot in control" : "Off: every robot in listen"}`;
+  if (row.kind === "command_rejected" && (row.count ?? 1) > 1) note = `${row.count} attempts in this minute · ${note}`;
   if (row.command.startsWith("USER_") && p.name) note = `${p.name}${p.role ? ` → ${ROLE_LABEL[p.role as Role] ?? p.role}` : ""}`;
   if (stop && (status === "no_reply" || status === "not_confirmed")) note = HARDWARE_STOP[status as StopStatus]!;
   return { verb, cmd, note };

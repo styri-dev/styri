@@ -41,6 +41,7 @@ export interface ControlStatus {
   session_hours: number;
   stop_requires_login: boolean;
   anonymous_view?: boolean;
+  styri_orders?: boolean; // the site setting "Styri gives the orders on this site"
 }
 
 export interface Account {
@@ -106,7 +107,8 @@ export interface RobotModel {
   paused_by: string | null;
   driver: string | null; // who's holding the joystick
   off_graph: number | null; // metres from the route
-  mode: string | null;
+  mode: string | null; // VDA 5050 operatingMode
+  control_mode: "listen" | "control"; // listen: another system commands it, Styri sends nothing
   load: number | null;
   task: { id: string | null; state: "idle" | "active" | "paused" | "failed" | "done"; last_node: string | null; route: string[]; nodes_total: number };
   capabilities: Capabilities;
@@ -144,7 +146,7 @@ export interface Site {
 }
 
 export interface AuditRow {
-  id: number;
+  id: number | string; // a string for a refused attempt, or this minute's group
   time: string;
   kind: "command" | "command_rejected";
   client: string | null;
@@ -155,6 +157,7 @@ export interface AuditRow {
   payload?: Record<string, unknown>;
   status?: string; // as in Command; "refused" never reached the robot
   steps?: string[];
+  count?: number; // refused: attempts in this minute, for this robot and command
 }
 
 /** Where the topic mapping came from (hello.config). */
@@ -344,7 +347,7 @@ export function useBridge(url: string) {
             setState((s) => ({ ...s, fleet: msg.robots, site: msg.site, broker: msg.broker, stopAll: msg.stop_all, notShown: msg.not_shown ?? s.notShown }));
             break;
           case "switches": // an admin flipped one: every panel follows at once
-            setState((s) => ({ ...s, control: s.control && { ...s.control, enabled: msg.enabled, anonymous_view: msg.anonymous_view } }));
+            setState((s) => ({ ...s, control: s.control && { ...s.control, enabled: msg.enabled, anonymous_view: msg.anonymous_view, styri_orders: msg.styri_orders } }));
             break;
           case "users":
             setState((s) => ({ ...s, users: msg.users, control: msg.control ?? s.control, notice: undefined }));
