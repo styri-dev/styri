@@ -57,6 +57,28 @@ test("without a login: Operator stop works, and everything else waits for one", 
   await expect(page.getByText(/Operator stop from .* \(anonymous\)/).first()).toBeVisible();
 });
 
+test("a refused Operator stop says Refused by Styri in Activity, never Sent", async ({ page }) => {
+  await page.goto("/");
+  // Two stops without a login inside 2 s: the second is refused ("Stop already sent.") and never sent.
+  const replies = await page.evaluate(async () => {
+    const ws = new WebSocket(`ws://${location.host}/ws`);
+    await new Promise((r) => (ws.onopen = r));
+    const errors: string[] = [];
+    ws.addEventListener("message", (e) => { const m = JSON.parse(e.data); if (m.type === "error") errors.push(m.error); });
+    ws.send(JSON.stringify({ action: "OPERATOR_STOP", robot: "agv-07" }));
+    ws.send(JSON.stringify({ action: "OPERATOR_STOP", robot: "agv-07" }));
+    await new Promise((r) => setTimeout(r, 1000));
+    ws.close();
+    return errors;
+  });
+  expect(replies).toEqual(["Stop already sent."]);
+  await login(page);
+  await page.goto("/#activity");
+  const row = page.locator(".arow", { hasText: "Stop already sent." }).first();
+  await expect(row).toContainText("Operator stop");
+  await expect(row.locator(".status")).toHaveText(/Refused by Styri/);
+});
+
 test("only the controls a robot supports: a VDA vehicle has no Drive", async ({ page }) => {
   await open(page, "agv-07");
   await login(page);

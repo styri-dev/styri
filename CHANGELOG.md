@@ -1,7 +1,11 @@
 # Changelog
 
-## Unreleased
+## v2.0.3
 
+- **A refused Operator stop says so in Activity.** When Styri refused an Operator stop, for
+  example a second one without a login inside 2 s ("Stop already sent."), Activity and the
+  robot's command history showed its status as "Sent", though nothing was sent. It now reads
+  "Refused by Styri", like any other refused command.
 - **The install commands keep Activity.** Every `docker run` in the README, the docs and the release
   notes now mounts `-v styri-data:/var/lib/styri`, so the Activity log and audit trail survive a
   restart, even with `--rm`. Removing the volume erases the history.

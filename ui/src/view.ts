@@ -94,7 +94,8 @@ const STOP_LOOK: Record<string, Pick<CommandView, "label" | "glyph" | "tone"> & 
 };
 
 export function commandView(status: string, steps: string[] | undefined, stop: boolean): CommandView {
-  const look = (stop ? STOP_LOOK : LOOK)[status] ?? LOOK.sent;
+  // A stop has its own words for its steps; a refused one is worded like any refused command, never "Sent".
+  const look = (stop ? { ...LOOK, ...STOP_LOOK } : LOOK)[status] ?? LOOK.sent;
   const ended = !["sent", "accepted", "running", "paused"].includes(status);
   if (status === "refused") {
     return { ...look, spin: false, ended, bars: [], chain: [{ label: "Refused by Styri · never sent to the robot", tone: look.tone, strong: true }] };
