@@ -3,7 +3,7 @@
 import type { AuditRow, BridgeState, Command, ControlStatus, RobotModel, Role, Site, StopStatus } from "./bridge";
 import { clock } from "./format";
 
-export type VerdictKey = "ok" | "warn" | "fault" | "stale" | "offline";
+export type VerdictKey = "ok" | "warn" | "fault" | "stale" | "offline" | "waiting";
 
 export const VERDICT: Record<VerdictKey, { word: string; glyph: string }> = {
   ok: { word: "OK", glyph: "●" },
@@ -11,7 +11,11 @@ export const VERDICT: Record<VerdictKey, { word: string; glyph: string }> = {
   fault: { word: "FAULT", glyph: "◆" },
   stale: { word: "STALE", glyph: "◌" },
   offline: { word: "OFFLINE", glyph: "⊘" },
+  waiting: { word: "WAITING", glyph: "◌" },
 };
+
+/** Until a robot's first message after Styri starts: not OK, just not known yet. */
+export const WAITING = "Waiting for first message";
 
 export const PROTOCOL = { ros2: "ROS 2", vda5050: "VDA 5050" } as const;
 
@@ -231,7 +235,7 @@ export function robotView(r: RobotModel, env: RobotEnv): RobotView {
   const brokerDown = !!state.broker && !state.broker.connected;
   // Off the graph is a warning however healthy the robot says it is.
   // A protocol version Styri doesn't speak is a fault, online or not: nothing it reports is trusted.
-  const key: VerdictKey = r.unsupported ? "fault" : r.online === false ? "offline" : r.verdict === "OFFLINE" ? "stale"
+  const key: VerdictKey = r.unsupported ? "fault" : r.online === false ? "offline" : r.verdict === "WAITING" ? "waiting" : r.verdict === "OFFLINE" ? "stale"
     : r.verdict === "FAULT" ? "fault" : r.verdict === "WARNING" || r.off_graph != null ? "warn" : "ok";
   const unconfirmed = stopFailed(r);
   const seenAgo = r.last_seen == null ? null : Math.max(0, now / 1000 - r.last_seen);
@@ -240,6 +244,7 @@ export function robotView(r: RobotModel, env: RobotEnv): RobotView {
   if (r.unsupported) reason = r.reason; // the bridge's line, pointing to COMPATIBILITY.md
   if (key === "stale") reason = seenAgo == null ? r.reason : `No data for ${Math.round(seenAgo)} s. Showing last known values.`;
   if (key === "offline") reason = offlineReason(r, brokerDown);
+  if (key === "waiting") reason = WAITING;
   if (r.off_graph != null && !reason) reason = `Off graph — ${r.off_graph.toFixed(1)} m from the route.`;
   const shownReason = unconfirmed ? HARDWARE_STOP[r.stop!]! : reason;
   const hasReason = !!shownReason;
@@ -295,8 +300,8 @@ export function robotView(r: RobotModel, env: RobotEnv): RobotView {
   const short = unconfirmed ? SHORT_UNCONFIRMED[r.stop!]! : r.unsupported ? `Unsupported: ${r.unsupported}` : reason;
   return {
     r, key, word: r.unsupported ? "UNSUPPORTED" : VERDICT[key].word, glyph: VERDICT[key].glyph,
-    health: key === "stale" || key === "offline" ? "unknown" : key,
-    unconfirmed, reason, shownReason, hasReason, fresh, dim: key === "stale" || key === "offline", paused,
+    health: key === "stale" || key === "offline" || key === "waiting" ? "unknown" : key,
+    unconfirmed, reason, shownReason, hasReason, fresh, dim: key === "stale" || key === "offline" || key === "waiting", paused,
     driven: !!r.driver && r.driver !== env.name,
     stoppedNow: r.stop === "stopped",
     battery, batteryLow: r.battery != null && r.battery < 25,

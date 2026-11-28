@@ -16,7 +16,7 @@ from .mapping import RobotMap
 from .monitor import Monitor
 from .sitemap import Graph, to_site
 
-VERDICTS = {"ok": "OK", "warn": "WARNING", "fault": "FAULT", "unknown": "OFFLINE"}
+VERDICTS = {"ok": "OK", "warn": "WARNING", "fault": "FAULT", "unknown": "OFFLINE", "waiting": "WAITING"}
 NO_REPLY_AFTER = 3.0      # seconds after a stop with nothing from the robot
 NOT_CONFIRMED_AFTER = 15.0  # seconds after a stop with the robot still moving
 STOPPED_SHOWN = 30.0      # seconds "Stopped" stays on screen
@@ -240,7 +240,7 @@ def advance(cmd: Command, status: str, reason: str | None) -> None:
 def is_stale(view: RobotView, snap: dict) -> bool:
     if view.live.online is False:
         return True
-    return snap["health"]["level"] == "unknown" or not snap["robot_found"]
+    return snap["health"]["level"] in ("unknown", "waiting") or not snap["robot_found"]
 
 
 def describe_command(cmd: Command | None) -> dict | None:

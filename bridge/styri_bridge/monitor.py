@@ -17,6 +17,8 @@ from typing import Any, Callable, Protocol
 from .mapping import NoItem, RobotMap, Rule, Value, convert, diag_lookup, extract, suggest
 from .mapping import from_env as mapping_from_env
 
+WAITING = "Waiting for first message."  # until the robot's first reading after Styri starts
+
 # Topics every ROS 2 graph has; they say nothing about the robot.
 INFRA_TOPICS = {"/rosout", "/parameter_events"}
 
@@ -292,6 +294,10 @@ class Monitor:
         if all_stale:
             last = max(r.at for r, _ in robot_readings)
             overall, line = "unknown", f"No data from the robot for {now - last:.0f} s."
+        elif not robot_readings and not reasons:
+            # Nothing from the robot yet since Styri started: not OK, just not known. A VDA 5050 vehicle's
+            # connection message doesn't count; its first state does.
+            overall, line = "waiting", WAITING
         elif any(level == "fault" for level, _ in reasons):
             overall = "fault"
             line = " ".join(text for level, text in reasons if level == "fault")
@@ -306,8 +312,8 @@ class Monitor:
                     else f"Robot healthy. {len(stale_names)} values are stale." if stale_names
                     else "All systems normal.")
 
-        names = {"ok": "OK", "warn": "WARNING", "fault": "FAULT", "unknown": "OFFLINE"}
-        if self._overall is not None and overall != self._overall and self.robot_found():
+        names = {"ok": "OK", "warn": "WARNING", "fault": "FAULT", "unknown": "OFFLINE", "waiting": "WAITING"}
+        if self._overall not in (None, "waiting") and overall != self._overall and self.robot_found():
             self.activity.add("state", f"Robot status changed {names[self._overall]} → {names[overall]}", "overview")
         self._overall = overall
 

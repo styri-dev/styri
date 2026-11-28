@@ -16,7 +16,7 @@ const MARGIN = 1.5; // metres around what's drawn
 const PHONE_MIN_SCALE = 10; // pixels per metre
 const GRAPH_CHANGED = "The graph changed since you opened it. Reload.";
 
-const FILL: Record<VerdictKey, string> = { ok: "var(--ok-500)", warn: "var(--caution-500)", fault: "var(--stop-500)", stale: "var(--bg)", offline: "var(--g-600)" };
+const FILL: Record<VerdictKey, string> = { ok: "var(--ok-500)", warn: "var(--caution-500)", fault: "var(--stop-500)", stale: "var(--bg)", offline: "var(--g-600)", waiting: "var(--bg)" };
 
 interface Bounds { x0: number; y0: number; x1: number; y1: number }
 interface Box { x: number; y: number; w: number; h: number }
@@ -47,7 +47,7 @@ function boundsOf(nodes: GraphNode[], robots: RobotModel[], bg: { scale: number;
 export function Marker({ protocol, kind, selected, unconfirmed, outline, size = 56, heading = 0 }: {
   protocol: "ros2" | "vda5050"; kind: VerdictKey; selected?: boolean; unconfirmed?: boolean; outline?: boolean; size?: number; heading?: number;
 }) {
-  const ros = protocol === "ros2", ghost = kind === "stale", off = kind === "offline";
+  const ros = protocol === "ros2", ghost = kind === "stale" || kind === "waiting", off = kind === "offline";
   const vfill = FILL[kind];
   const fill = outline || ghost ? "var(--bg)" : unconfirmed ? "var(--stop-500)" : vfill;
   const stroke = ghost ? "var(--g-500)" : outline ? vfill : "var(--bg)";
@@ -410,7 +410,7 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
         const inner = v.key === "offline" ? "⊘" : v.paused ? "❚❚" : v.driven ? "◎" : "";
         return (
           <button key={r.id} type="button" className={`marker ${editing || send ? "is-inert" : ""}`} data-robot={r.name} data-marker={v.key} aria-label={r.name}
-            style={{ left: X(r.pose!.x), top: Y(r.pose!.y), opacity: dimmed ? 0.45 : v.key === "stale" ? 0.8 : v.key === "offline" ? 0.75 : 1, zIndex: mine ? 4 : 2 }}
+            style={{ left: X(r.pose!.x), top: Y(r.pose!.y), opacity: dimmed ? 0.45 : v.key === "stale" || v.key === "waiting" ? 0.8 : v.key === "offline" ? 0.75 : 1, zIndex: mine ? 4 : 2 }}
             onPointerDown={stopEv} onPointerUp={stopEv} onClick={() => ui.select(r.name)}>
             <Marker protocol={r.protocol} kind={v.key} selected={mine} unconfirmed={v.unconfirmed} outline={r.off_graph != null} heading={(-r.pose!.theta * 180) / Math.PI} />
             <span className="marker__inner">{inner}</span>

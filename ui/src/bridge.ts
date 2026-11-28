@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 export type ConnState = "connecting" | "open" | "closed";
 export type Level = "ok" | "warn" | "fault";
-export type Health = Level | "unknown";
+export type Health = Level | "unknown" | "waiting"; // waiting: nothing from the robot since Styri started
 
 export interface Hello {
   version: string;
@@ -90,7 +90,7 @@ export interface RobotModel {
   protocol: Protocol;
   vendor: string | null;
   model: string | null;
-  verdict: "OK" | "WARNING" | "FAULT" | "OFFLINE";
+  verdict: "OK" | "WARNING" | "FAULT" | "OFFLINE" | "WAITING"; // WAITING: nothing from it since Styri started
   reason: string;
   battery: number | null;
   voltage: number | null;

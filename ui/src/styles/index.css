@@ -44,7 +44,7 @@ p { margin: 0; }
 .tone-ok, .v-ok { color: var(--ok-fg); }
 .tone-warn, .v-warn { color: var(--warn-fg); }
 .tone-fault, .v-fault { color: var(--fault-fg); }
-.v-stale, .v-offline { color: var(--text-3); }
+.v-stale, .v-offline, .v-waiting { color: var(--text-3); }
 .microlabel { font-size: 13px; font-weight: 600; letter-spacing: 0.08em; color: var(--text-3); }
 .microlabel--sm { font-size: 12px; }
 .microlabel--lg { font-size: 14px; }
@@ -187,7 +187,7 @@ p { margin: 0; }
 .meter--thin { height: 3px; }
 
 /* tiles take the verdict's tint; only an unconfirmed stop tints red for a stop */
-.tile-v-ok, .tile-v-stale, .tile-v-offline { --tile-bg: var(--surface-1); --tile-bd: var(--line); --tile-bw: 1px; }
+.tile-v-ok, .tile-v-stale, .tile-v-offline, .tile-v-waiting { --tile-bg: var(--surface-1); --tile-bd: var(--line); --tile-bw: 1px; }
 .tile-v-warn { --tile-bg: var(--warn-bg); --tile-bd: var(--warn-line); --tile-bw: 1px; }
 .tile-v-fault { --tile-bg: var(--fault-bg); --tile-bd: var(--fault-line); --tile-bw: 2px; }
 .is-stop-failed { --tile-bg: var(--fault-bg); --tile-bd: var(--stop-500); --tile-bw: 2px; }

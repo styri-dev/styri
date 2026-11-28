@@ -2,6 +2,11 @@
 
 ## v2.0.3
 
+- **A robot Styri hasn't heard from yet says WAITING, not OK.** Until a robot's first message after
+  Styri starts or restarts, the panel showed it OK, "All systems normal", with nothing to go on. A
+  VDA 5050 vehicle's retained connection message arrives at once, and its first state can take up
+  to 30 s. It now shows **WAITING**, "Waiting for first message", greyed like a stale robot, and
+  takes no goals or driving until it reports. Operator stop stays available.
 - **A refused Operator stop says so in Activity.** When Styri refused an Operator stop, for
   example a second one without a login inside 2 s ("Stop already sent."), Activity and the
   robot's command history showed its status as "Sent", though nothing was sent. It now reads
