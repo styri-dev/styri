@@ -26,6 +26,11 @@
   restarts, a robot it hasn't heard from yet shows WAITING, "Waiting for first message", greyed,
   and takes no goals or driving until it reports. For a VDA 5050 vehicle that's its first state,
   not the retained connection message.
+- **Incidents tab: diagnostics.** The locked tab also says what Styri Pilot's diagnostics do: the
+  likely cause beside the robot's own error, next steps and who acts, and past incidents like it.
+- **Simulator: `localization_lost` fault.** `python3 -m styri_sim fault localization_lost`: the
+  robot's diagnostics report "Localization lost" (ERROR), its goal aborts and new ones are turned
+  down until `fault clear`.
 
 ## Unreleased
 

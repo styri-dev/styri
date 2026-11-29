@@ -15,6 +15,7 @@ export function IncidentsLocked({ ctx }: { ctx: PanelContext }) {
           <li>Always recording: the last 30 minutes of every robot (position, heading, status, battery, errors, task, mode) and every command Styri sent, on this machine.</li>
           <li>Each robot error, each Operator stop, and each robot that stops with an error mid-task saves an incident: the 2 minutes before and 30 seconds after, for every robot on the site. Or save one by hand.</li>
           <li>Replay it on the map with a timeline, the events beside it, and each robot's own messages one click away.</li>
+          <li>Diagnostics: for each incident, the likely cause with the robot's own error beside it, the next steps and who acts, and what fixed incidents like it before, as counts. Rules and matching on this machine, no AI.</li>
           <li>Export one file that replays on any computer, for a vendor or a support team. Nothing leaves the site unless you send it.</li>
         </ul>
         <span className="small text-2">{why ?? "This panel runs Styri Core. The flight recorder comes with a Styri Pilot license."}</span>

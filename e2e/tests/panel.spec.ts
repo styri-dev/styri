@@ -141,6 +141,7 @@ test("Incidents says what the Pilot flight recorder unlocks, and records nothing
   const box = page.getByTestId("incidents-locked");
   await expect(box).toContainText("FLIGHT RECORDER · STYRI PILOT");
   await expect(box).toContainText("the 2 minutes before and 30 seconds after");
+  await expect(box).toContainText("Diagnostics: for each incident, the likely cause");
   await expect(box.getByRole("link", { name: "See Styri Pilot →" })).toHaveAttribute("href", "https://styri.dev/pricing");
 });
 
