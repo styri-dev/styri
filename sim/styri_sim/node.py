@@ -212,6 +212,9 @@ class SimNode(Node):
 
     def _take_goal(self, goal) -> GoalResponse:
         """Like Nav2's planner: a goal on a rack, a wall or outside the floor is turned down."""
+        if self.robot.localization_lost:
+            logger.info("goal turned down: localization lost")
+            return GoalResponse.REJECT
         if self._path(goal) is None:
             p = goal.pose.pose.position
             logger.info("goal %.1f, %.1f turned down: no path on open floor", p.x, p.y)
@@ -228,6 +231,9 @@ class SimNode(Node):
         while path:
             if handle.is_cancel_requested:
                 handle.canceled()
+                return result
+            if self.robot.localization_lost:  # like Nav2 losing its pose: the goal aborts, the robot stands
+                handle.abort()
                 return result
             if self._nav_paused:
                 time.sleep(0.1)

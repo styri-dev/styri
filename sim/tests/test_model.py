@@ -33,12 +33,15 @@ def test_faults():
     assert r.diagnostics()[0][1] == 1  # cpu_monitor WARN
     r.inject_fault("motor_fault", 0)
     assert ("motor_right", 2, "Overcurrent", {}) in r.diagnostics()
+    r.inject_fault("localization_lost", 0)
+    assert ("localization", 2, "Localization lost", {}) in r.diagnostics()
     r.inject_fault("battery:18", 0)
     assert abs(r.battery - 0.18) < 1e-9
     r.inject_fault("silence:5", 10)
     assert r.silent(12) and not r.silent(16)
     r.inject_fault("clear", 20)
-    assert not (r.overheat or r.motor_fault or r.battery_sag)
+    assert not (r.overheat or r.motor_fault or r.battery_sag or r.localization_lost)
+    assert ("localization", 0, "OK", {}) in r.diagnostics()
 
 
 def test_battery_drains_faster_when_driving_and_reports_low():

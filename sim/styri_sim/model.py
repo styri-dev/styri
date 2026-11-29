@@ -48,6 +48,7 @@ class SimRobot:
     overheat: bool = False
     battery_sag: bool = False
     motor_fault: bool = False
+    localization_lost: bool = False  # it no longer knows where it is: goals abort, diagnostics say so
     silent_until: float = 0.0
     # Internal
     _cmd: tuple[float, float] = (0.0, 0.0)
@@ -61,7 +62,7 @@ class SimRobot:
 
     def inject_fault(self, fault: str, now: float) -> None:
         """Faults for testing: overheat, battery_sag, battery:<percent>, motor_fault,
-        silence:<seconds>, clear."""
+        localization_lost, silence:<seconds>, clear."""
         name, _, arg = fault.partition(":")
         if name == "overheat":
             self.overheat = True
@@ -71,10 +72,12 @@ class SimRobot:
             self.battery = max(0.0, min(1.0, float(arg) / 100))
         elif name == "motor_fault":
             self.motor_fault = True
+        elif name == "localization_lost":
+            self.localization_lost = True
         elif name == "silence":
             self.silent_until = now + float(arg or 10)
         elif name == "clear":
-            self.overheat = self.battery_sag = self.motor_fault = False
+            self.overheat = self.battery_sag = self.motor_fault = self.localization_lost = False
             self.silent_until = 0.0
         else:
             raise ValueError(f"unknown fault: {fault}")
@@ -131,4 +134,5 @@ class SimRobot:
             ("lidar_front", 0, "OK", {"rate_hz": "10.0"}),
             ("motor_left", 0, "OK", {}),
             ("motor_right", 2 if self.motor_fault else 0, "Overcurrent" if self.motor_fault else "OK", {}),
+            ("localization", 2 if self.localization_lost else 0, "Localization lost" if self.localization_lost else "OK", {}),
         ]
