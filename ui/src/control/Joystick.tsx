@@ -8,18 +8,38 @@ const KEYS: Record<string, [number, number]> = {
   w: [1, 0], arrowup: [1, 0], s: [-1, 0], arrowdown: [-1, 0], a: [0, 1], arrowleft: [0, 1], d: [0, -1], arrowright: [0, -1],
 };
 const signed = (v: number) => (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(2);
+// How much of the robot's top speed the stick gives. Slow each time the panel opens.
+const SPEEDS: [string, number][] = [["Slow", 0.3], ["Normal", 0.6], ["Full", 1]];
+const SLOW_WITHIN = 1.0; // metres: the bridge slows the robot from here (control/guard.py)
 
-/** Hold to drive. Commands go only while held; the bridge caps speed and holds the watchdog. */
+/** What the bridge's obstacle check says, in words. Neutral: it's not the robot's status. */
+export function guardLine(t: RobotModel["teleop"]): { text: string; strong: boolean } {
+  const g = t?.guard;
+  if (!t) return { text: "", strong: false };
+  if (!g) return { text: "No obstacle check: this robot's lidar isn't mapped (scan in styri.yaml). Its own safety field still applies.", strong: false };
+  if (!g.scan) return { text: "▲ No lidar data: forward and reverse are off. Turning still works.", strong: true };
+  const m = (v: number) => `${v.toFixed(1)} m`;
+  if (g.blocked.length === 2) return { text: `▲ Obstacles ${m(g.ahead!)} ahead and ${m(g.behind!)} behind: only turning.`, strong: true };
+  if (g.blocked[0] === "ahead") return { text: `▲ Obstacle ${m(g.ahead!)} ahead: forward is off. Reverse or turn.`, strong: true };
+  if (g.blocked[0] === "behind") return { text: `▲ Obstacle ${m(g.behind!)} behind: reverse is off.`, strong: true };
+  if (g.ahead != null && g.ahead < SLOW_WITHIN) return { text: `Obstacle ${m(g.ahead)} ahead: slowing.`, strong: false };
+  if (g.behind != null && g.behind < SLOW_WITHIN) return { text: `Obstacle ${m(g.behind)} behind: slower in reverse.`, strong: false };
+  return { text: `Clear ${g.ahead == null ? "ahead" : `${m(g.ahead)} ahead`} · ${g.behind == null ? "behind" : `${m(g.behind)} behind`}`, strong: false };
+}
+
+/** Hold to drive. Commands go only while held; the bridge ramps, caps speed, stops short of obstacles
+ *  and holds the watchdog. */
 export function Joystick({ robot, send, phone }: { robot: RobotModel; send: PanelContext["send"]; phone: boolean }) {
   const [held, setHeld] = useState<[number, number] | null>(null); // -1..1 forward, left
   const [released, setReleased] = useState(false);
+  const [speed, setSpeed] = useState(SPEEDS[0][1]);
   const heldRef = useRef(held);
   heldRef.current = held;
   const keys = useRef(new Set<string>());
   const pad = useRef<HTMLDivElement>(null);
   const after = useRef<ReturnType<typeof setTimeout>>(undefined);
   const id = robot.id;
-  const maxLinear = robot.limits.max_linear, maxAngular = robot.limits.max_angular;
+  const maxLinear = robot.limits.max_linear * speed, maxAngular = robot.limits.max_angular * Math.max(0.5, speed);
 
   const release = useCallback(() => {
     if (heldRef.current) {
@@ -92,9 +112,22 @@ export function Joystick({ robot, send, phone }: { robot: RobotModel; send: Pane
   };
 
   const lin = (held?.[0] ?? 0) * maxLinear, ang = (held?.[1] ?? 0) * maxAngular;
+  const real = robot.velocity; // what the robot reports doing
+  const guard = guardLine(robot.teleop);
   const hint = held ? `${signed(lin)} m/s` : released ? "Released — stopping" : "Hold to drive";
+  const top = robot.limits.max_linear, topTurn = robot.limits.max_angular;
   return (
     <div className="drive">
+      <div className="drive__speed">
+        <span className="microlabel microlabel--sm">SPEED</span>
+        <div className="segment" role="radiogroup" aria-label="Speed" data-testid="drive-speed">
+          {SPEEDS.map(([label, f]) => (
+            <button key={label} type="button" role="radio" aria-checked={speed === f} className={speed === f ? "is-on" : ""}
+              onClick={() => setSpeed(f)}>{label}</button>
+          ))}
+        </div>
+        <span className="mono xsmall text-3">up to {(top * speed).toFixed(2)} m/s</span>
+      </div>
       <div ref={pad} className={`joy ${held ? "is-held" : ""}`} data-testid="joystick" role="application" aria-label="Hold to drive"
         style={{ maxWidth: phone ? 250 : 272 }}
         onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); place(e); }}
@@ -105,16 +138,19 @@ export function Joystick({ robot, send, phone }: { robot: RobotModel; send: Pane
         <div className="joy__knob" style={{ left: `${50 - (held?.[1] ?? 0) * 35}%`, top: `${50 - (held?.[0] ?? 0) * 35}%` }} />
         <span className={`joy__hint ${held || released ? "text-1" : "text-2"}`} data-testid="joy-hint">{hint}</span>
       </div>
+      {guard.text && <span className={`drive__guard small ${guard.strong ? "text-1 strong" : "text-2"}`} data-testid="drive-guard">{guard.text}</span>}
       <div className="drive__read">
         <div className="drive__num">
           <span className="microlabel microlabel--sm">LINEAR</span>
-          <span className="drive__value"><span data-testid="speed">{signed(lin)}</span><span className="unit"> / {maxLinear.toFixed(2)} m/s</span></span>
-          <div className="meter"><div style={{ width: `${Math.min(100, (Math.abs(lin) / maxLinear) * 100)}%` }} /></div>
+          <span className="drive__value"><span data-testid="speed">{signed(lin)}</span><span className="unit"> / {top.toFixed(2)} m/s</span></span>
+          <div className="meter"><div style={{ width: `${Math.min(100, (Math.abs(lin) / top) * 100)}%` }} /></div>
+          <span className="mono xsmall text-3" data-testid="speed-real">robot {real ? signed(real.linear) : "—"} m/s</span>
         </div>
         <div className="drive__num">
           <span className="microlabel microlabel--sm">ANGULAR</span>
-          <span className="drive__value">{signed(ang)}<span className="unit"> / {maxAngular.toFixed(2)} rad/s</span></span>
-          <div className="meter"><div style={{ width: `${Math.min(100, (Math.abs(ang) / maxAngular) * 100)}%` }} /></div>
+          <span className="drive__value">{signed(ang)}<span className="unit"> / {topTurn.toFixed(2)} rad/s</span></span>
+          <div className="meter"><div style={{ width: `${Math.min(100, (Math.abs(ang) / topTurn) * 100)}%` }} /></div>
+          <span className="mono xsmall text-3">robot {real ? signed(real.angular) : "—"} rad/s</span>
         </div>
       </div>
     </div>

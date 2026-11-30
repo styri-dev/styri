@@ -21,6 +21,8 @@ robots:
     nav2_action: /amr01/navigate_to_pose
     pose: /amr01/amcl_pose
     odom: /amr01/odom
+    scan: /amr01/scan     # the joystick slows, then stops short of what its lidar sees
+    radius: 0.3           # metres: its footprint, for that check
     max_linear: 0.5
     max_angular: 1.0
   - name: agv-07

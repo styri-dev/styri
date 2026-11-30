@@ -52,3 +52,29 @@ def test_battery_drains_faster_when_driving_and_reports_low():
     low = SimRobot(battery=0.05)
     run(low, 0.1)
     assert low.status == LOW_BATTERY
+
+
+def test_it_stops_at_a_rack_like_a_real_base_and_can_still_turn_and_back_out():
+    from styri_sim.route import Floor
+    rack = (3.0, -1.0, 4.0, 1.0)
+    r = SimRobot(floor=Floor([rack], (-5.0, -5.0, 10.0, 5.0), clearance=r_radius()))
+    t = run(r, 10.0, drive=(0.5, 0.0))  # straight at it
+    assert r.bumped and r.v == 0.0
+    assert 3.0 - r.limits.radius - 0.05 <= r.x <= 3.0 - r.limits.radius  # the footprint touches, no more
+    x = r.x
+    t = run(r, 1.0, start=t, drive=(0.0, 1.0))  # turning on the spot is free
+    assert r.x == x and abs(r.theta) > 0.5
+    r.theta = 0.0
+    run(r, 2.0, start=t, drive=(-0.4, 0.0))  # and it backs away
+    assert r.x < x - 0.3 and not r.bumped
+
+
+def test_placed_inside_a_rack_it_can_drive_out():
+    from styri_sim.route import Floor
+    r = SimRobot(floor=Floor([(3.0, -1.0, 4.0, 1.0)], (-5.0, -5.0, 10.0, 5.0), clearance=r_radius()), x=3.5)
+    run(r, 4.0, drive=(0.5, 0.0))
+    assert r.x > 4.3
+
+
+def r_radius():
+    return SimRobot().limits.radius

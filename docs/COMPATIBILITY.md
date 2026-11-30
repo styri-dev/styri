@@ -15,6 +15,10 @@ Tested against simulators; real-robot results are added as they're run.
 
 Paused shows only for robots that report it.
 
+The joystick's obstacle check reads a ROS 2 `sensor_msgs/LaserScan` (`scan:`), taken as
+seen from the robot's centre. A lidar mounted off-centre, a 2D scan that misses low or
+overhanging obstacles, or a robot that isn't round all make it less accurate.
+
 ## VDA 5050 versions
 
 Styri v2.0 supports VDA 5050 **2.0 and 2.1**. It doesn't support **3.0**, released in

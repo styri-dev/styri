@@ -252,6 +252,8 @@ robots:
     pause_topic: /amr01/pause        # optional std_msgs/Bool; without it, no Pause button
     pose: /amr01/amcl_pose           # or `tf`: map to base_link from /tf
     odom: /amr01/odom                # speed feedback; or `velocity:`, a Twist or TwistStamped topic
+    scan: /amr01/scan                # optional sensor_msgs/LaserScan: the joystick stops short of obstacles
+    radius: 0.3                      # m, the robot's footprint as a circle, for that check (default 0.35)
     max_linear: 0.5                  # m/s, enforced in the bridge
     max_angular: 1.0                 # rad/s
     points:                          # saved waypoints, on the site map
@@ -305,6 +307,11 @@ lines; **Show every attempt** shows each one.
 **Speed feedback.** A ROS 2 robot needs `odom` or `velocity` to drive or take goals.
 That's how Styri confirms a stop. Without one it gets Operator stop only, and
 `styri check` warns.
+
+**Obstacles while driving.** With `scan:` mapped, the joystick slows within 1 m of
+what the lidar sees ahead or behind, and stops 0.25 m short; with no fresh scan it only
+turns. The scan is taken as seen from the robot's centre. It's an aid, not a safety
+function: see [SAFETY.md](../SAFETY.md). VDA 5050 vehicles can't be driven by joystick.
 
 **VDA 5050 robots** are read from their `state` message: battery, errors, pose
 and order progress. Versions 2.0 and 2.1 are supported, and Styri speaks whichever

@@ -88,6 +88,38 @@ test("holding the joystick drives, letting go stops, and it's in the command his
   await expect(page.getByTestId("audit")).toContainText("Drive", { timeout: 10_000 });
 });
 
+test("the joystick: slow to start, live on the map, and it stops short of a rack with the stick still held", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto("/#map");
+  await login(page);
+  await page.locator('button[data-robot="amr-01"]').click();
+  await page.getByRole("button", { name: "Drive" }).click();
+  const speed = page.getByTestId("drive-speed");
+  await expect(speed.getByRole("radio", { name: "Slow" })).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("drive-guard")).toContainText(/^Clear|Obstacle/, { timeout: 10_000 }); // its lidar is mapped
+  await speed.getByRole("radio", { name: "Full" }).click();
+  // Count the live poses while driving: between fleet messages (1 a second), the driven robot's pose comes 10 times a second.
+  await page.evaluate(() => {
+    (window as any).poses = 0;
+    const ws = new WebSocket(`ws://${location.host}/ws`);
+    ws.onmessage = (e) => { if (JSON.parse(e.data).type === "poses") (window as any).poses++; };
+    (window as any).counter = ws;
+  });
+  const box = (await page.getByTestId("joystick").boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y + 8); // full ahead, and keep holding
+  await page.waitForTimeout(2000);
+  expect(await page.evaluate(() => (window as any).poses)).toBeGreaterThan(12);
+  // Whichever way it faces, a rack or a wall is under 20 m away: it stops short, the stick still held.
+  await expect(page.getByTestId("drive-guard")).toContainText("forward is off", { timeout: 60_000 });
+  await expect(page.getByTestId("speed-real")).toHaveText(/robot [+−]0\.00 m\/s/, { timeout: 5_000 });
+  await expect(page.getByTestId("speed")).not.toHaveText(/^[+−]0\.00/); // the stick still asks
+  await page.mouse.up();
+  await page.evaluate(() => (window as any).counter.close());
+  await page.getByRole("button", { name: "Done driving" }).click();
+});
+
 test("Send to…, one tap on the map, one Send: a VDA vehicle snaps to a node, and the steps show", async ({ page }) => {
   await page.goto("/#map");
   await login(page);

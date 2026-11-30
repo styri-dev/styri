@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from typing import Any
 
 # Status strings published on /robot_status.
 IDLE = "IDLE"
@@ -32,6 +33,7 @@ class Limits:
     linear_accel: float = 0.8  # m/s^2
     angular_accel: float = 3.0  # rad/s^2
     cmd_timeout: float = 0.5  # s, robot-side dead-man
+    radius: float = 0.3  # m, the footprint as a circle: it stops when that touches a rack or a wall
 
 
 @dataclass
@@ -50,6 +52,9 @@ class SimRobot:
     motor_fault: bool = False
     localization_lost: bool = False  # it no longer knows where it is: goals abort, diagnostics say so
     silent_until: float = 0.0
+    # The floor it can't drive through (route.Floor, grown by the radius), and whether it's up against it.
+    floor: Any = None
+    bumped: bool = False
     # Internal
     _cmd: tuple[float, float] = (0.0, 0.0)
     _cmd_at: float = -1e9
@@ -96,8 +101,14 @@ class SimRobot:
         self.v = _approach(self.v, tv, self.limits.linear_accel * dt)
         self.w = _approach(self.w, tw, self.limits.angular_accel * dt)
         self.theta = _wrap(self.theta + self.w * dt)
-        self.x += self.v * math.cos(self.theta) * dt
-        self.y += self.v * math.sin(self.theta) * dt
+        x = self.x + self.v * math.cos(self.theta) * dt
+        y = self.y + self.v * math.sin(self.theta) * dt
+        # Like a real base's bumper: a move that would put it into a rack or a wall doesn't happen. One that
+        # starts inside (placed there) may go anywhere, so it can get out. Turning on the spot is always free.
+        if self.floor is not None and not self.floor.free((x, y)) and self.floor.free((self.x, self.y)):
+            self.v, self.bumped = 0.0, True
+        else:
+            self.x, self.y, self.bumped = x, y, False
 
         # ~6 h idle, ~1.5 h driving flat out.
         drain = 4.6e-5 + 1.4e-4 * (abs(self.v) / self.limits.max_linear)

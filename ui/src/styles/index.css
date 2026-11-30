@@ -328,6 +328,9 @@ p { margin: 0; }
 
 /* drive */
 .drive { display: flex; flex-direction: column; gap: 12px; }
+.drive__speed { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.drive__speed .segment button { min-height: 36px; min-width: 0; }
+.drive__guard { text-align: center; }
 .joy { position: relative; width: 100%; aspect-ratio: 1 / 1; margin: 0 auto; border-radius: 50%; border: 2px solid var(--line-strong); background: var(--surface-2); touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
 .joy.is-held { border-color: var(--accent); }
 .joy__v { position: absolute; left: 50%; top: 10%; bottom: 10%; width: 1px; background: var(--line-strong); }

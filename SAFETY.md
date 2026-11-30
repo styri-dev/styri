@@ -39,7 +39,15 @@ functions in place.
   one-second press and hold, so a stray tap can't halt the fleet. Undoing a stop
   (resume, a new goal, teleop) always needs an operator login.
 - `control.stop_requires_login: true` makes stopping need the login too.
-- Teleop goes out only while the control is held. The bridge caps the speed.
+- Teleop goes out only while the control is held. The bridge caps the speed, ramps it
+  up, and sends zero at once when the control is let go. The panel starts each drive at
+  Slow, under a third of the robot's top speed.
+- With a lidar mapped (`scan:`, ROS 2 only), the bridge slows a driven robot within 1 m
+  of an obstacle ahead or behind and stops it 0.25 m short; turning stays free. With no
+  fresh scan, it won't drive forward or back. This is an aid for the person at the
+  joystick, not a safety function: it assumes the lidar sits at the robot's centre and
+  sees what the robot would hit, which may not hold for your robot. The robot's own
+  safety field must still stop it. Without `scan:`, there's no check at all.
 - If the browser or connection drops during teleop, the bridge sends zero velocity
   within 500 ms. The bridge holds that watchdog, not the browser.
 - One driver per robot at a time.

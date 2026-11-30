@@ -24,6 +24,17 @@
   error, a reading over its limit, or an incident from it carries a level from the bridge
   (`Activity.add(..., level=)`): a FATAL or FAULT is red ◆ Fault, a warning amber ▲. Browsers
   connecting and disconnecting are hidden unless "Show connections" is on.
+- **The joystick drives like a real one.** The bridge ramps the speed up, slows down
+  quickly, and stops at once when you let go. The panel offers Slow (the start), Normal and
+  Full, and shows what the robot reports doing next to what the stick asks. While a robot
+  is driven, its pose goes out 10 times a second (the `poses` message), so the map follows
+  the stick, not once a second.
+- **No driving into obstacles.** A ROS 2 robot with `scan:` mapped (and `radius:`) slows
+  within 1 m of what its lidar sees ahead or behind and stops 0.25 m short; turning stays
+  free; with no fresh scan it only turns. The panel says what it sees, in neutral words.
+  An aid, not a safety function: see SAFETY.md. Control robots only.
+- **The demo robot stops at racks and walls.** The simulator's bumper stops it at the
+  floor's obstacles, its lidar sees them, and it plans its way out from close to a rack.
 - **Activity has no Reason column.** Why a command was refused or rejected, or its detail, is a
   quieter second line under the command.
 - **Paused, and by whom.** A robot in Listen that's paused says it was paused by the system that

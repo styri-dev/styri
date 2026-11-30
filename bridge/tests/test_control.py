@@ -55,12 +55,12 @@ FILE = {"control": {"enabled": True}, "robots": [
 ]}
 
 
-def config():
-    robots, _ = mapping.from_dict(FILE, {})
+def config(file=FILE):
+    robots, _ = mapping.from_dict(file, {})
     return Config(audit_db=":memory:", ui_dir=None, mapping=mapping.Loaded(tuple(robots), "test"))
 
 
-def bridge(test):
+def bridge(test, file=FILE):
     sink, holder = Sink(), {}
 
     def setup(server):
@@ -76,14 +76,14 @@ def bridge(test):
             view.monitor.mapped(topic, message)
             server.snapshot(view.index)
         await test(url, server, audit, sink, holder["control"])
-    return run_bridge(wrapped, setup=setup, cfg=config())
+    return run_bridge(wrapped, setup=setup, cfg=config(file))
 
 
 async def ask(ws, **msg):
     await ws.send(json.dumps(msg))
     while True:
         reply = json.loads(await asyncio.wait_for(ws.recv(), 3))
-        if reply["type"] not in ("event", "snapshot", "fleet", "hello", "activity", "site", "switches"):
+        if reply["type"] not in ("event", "snapshot", "fleet", "poses", "hello", "activity", "site", "switches"):
             return reply
 
 
@@ -259,9 +259,12 @@ def test_speed_caps_are_enforced_in_the_bridge():
     async def go(url, server, audit, sink, control):
         async with connect(url) as ws:
             await login(ws)
-            await ws.send(json.dumps({"action": "TELEOP", "robot": "a", "linear": 9, "angular": -9}))
+            for _ in range(30):  # held for 1.5 s: up the ramp to the cap, never past it
+                await ws.send(json.dumps({"action": "TELEOP", "robot": "a", "linear": 9, "angular": -9}))
+                await asyncio.sleep(0.05)
             await ask(ws, action="PING", t=1)
             assert sink.vel[-1][1:] == (0.5, -1.0)
+            assert all(abs(v[1]) <= 0.5 and abs(v[2]) <= 1.0 for v in sink.vel)
             await ws.send(json.dumps({"action": "TELEOP_RELEASE", "robot": "a"}))
             await ask(ws, action="PING", t=2)
             assert sink.vel[-1][1:] == (0.0, 0.0)  # deadman: zero at once
@@ -576,10 +579,10 @@ def test_teleop_guard_on_a_fake_clock():
     t.drive(0, "s", 0.3, 0.0, lambda a, b: sent.append((a, b)), lambda r: sent.append(r))
     now[0] = GAP - 0.01
     t.check()
-    assert sent == [(0.3, 0.0)]
+    assert sent[-1][0] > 0  # on its way up the ramp
     now[0] = GAP + 0.01
     t.check()
-    assert sent == [(0.3, 0.0), (0.0, 0.0), "watchdog"]
+    assert sent[-2:] == [(0.0, 0.0), "watchdog"]
 
 
 # ---- roles: who may do what, in the bridge -----------------------------------
@@ -744,10 +747,16 @@ def test_anonymous_viewing_off_sends_a_stranger_nothing():
                     pass
                 return got
 
+            async def hold():  # someone driving: its live poses go to logged-in panels only
+                for _ in range(20):
+                    await admin.send(json.dumps({"action": "TELEOP", "robot": "a", "linear": 0.1, "angular": 0}))
+                    await asyncio.sleep(0.1)
+            driving = asyncio.create_task(hold())
             first = await nothing_about_robots(stranger)
+            await driving
             assert any(m["type"] == "hello" and m.get("locked") and m["robots"] == [] for m in first)
             after = first[[i for i, m in enumerate(first) if m.get("locked")][-1] + 1:]
-            assert not [m for m in after if m["type"] in ("snapshot", "fleet", "event", "activity")]
+            assert not [m for m in after if m["type"] in ("snapshot", "fleet", "poses", "event", "activity")]
 
             async with connect(url) as late:
                 seen = await nothing_about_robots(late, 1.5)
@@ -765,7 +774,7 @@ def test_anonymous_viewing_off_sends_a_stranger_nothing():
                             await late.recv()
                     except TimeoutError:
                         break
-                assert not [m for m in await nothing_about_robots(late, 1.5) if m["type"] in ("snapshot", "fleet")]
+                assert not [m for m in await nothing_about_robots(late, 1.5) if m["type"] in ("snapshot", "fleet", "poses")]
     team(go)
 
 
@@ -925,6 +934,85 @@ def test_the_model_says_who_paused_a_robot():
             server.robots[0].live.paused = False
             assert fleet_of(server)["paused_by"] is None
     bridge(go)
+
+
+def test_a_driven_robot_s_pose_goes_out_ten_times_a_second():
+    async def go(url, server, audit, sink, control):
+        async with connect(url) as ws:
+            await login(ws)
+            server.robots[0].live.pose = {"x": 1.0, "y": 2.0, "theta": 0.0, "map_id": None}
+            got, end = [], time.monotonic() + 1.0
+            while time.monotonic() < end:
+                await ws.send(json.dumps({"action": "TELEOP", "robot": "a", "linear": 0.2, "angular": 0}))
+                try:
+                    async with asyncio.timeout(0.066):
+                        while True:
+                            m = json.loads(await ws.recv())
+                            if m["type"] == "poses":
+                                got.append(m)
+                except TimeoutError:
+                    pass
+            assert len(got) >= 7, len(got)
+            r = got[-1]["robots"][0]
+            assert r["id"] == "a" and r["pose"] == fleet_of(server)["pose"]  # in site coordinates, as the fleet message
+            assert r["teleop"]["sent"][0] > 0 and r["teleop"]["guard"] is None  # no scan mapped: no check
+            await ws.send(json.dumps({"action": "TELEOP_RELEASE", "robot": "a"}))
+            await asyncio.sleep(0.15)
+            async with asyncio.timeout(1):
+                while True:  # and back to the fleet message alone
+                    m = json.loads(await ws.recv())
+                    if m["type"] == "fleet":
+                        assert m["robots"][0]["teleop"] == {"guard": None, "sent": None}
+                        break
+            later = []
+            try:
+                async with asyncio.timeout(0.5):
+                    while True:
+                        later.append(json.loads(await ws.recv())["type"])
+            except TimeoutError:
+                pass
+            assert "poses" not in later
+    bridge(go)
+
+
+def test_the_joystick_stops_short_of_what_the_lidar_sees():
+    import math
+    from types import SimpleNamespace
+
+    def wall(ahead):  # a 360° scan: a wall `ahead` metres in front, nothing else
+        ranges = [math.inf] * 360
+        ranges[180] = ahead
+        return SimpleNamespace(ranges=ranges, angle_min=-math.pi, angle_increment=2 * math.pi / 360,
+                               range_min=0.1, range_max=12.0)
+
+    async def go(url, server, audit, sink, control):
+        view = server.robots[0]
+        assert control.guard(view) is not None and "/a/scan" in view.monitor.mapped_topics()
+        async with connect(url) as ws:
+            await login(ws)
+
+            async def hold(seconds, ahead):
+                end = time.monotonic() + seconds
+                while time.monotonic() < end:
+                    view.monitor.mapped("/a/scan", wall(ahead))
+                    await ws.send(json.dumps({"action": "TELEOP", "robot": "a", "linear": 0.5, "angular": 0.3}))
+                    await asyncio.sleep(0.05)
+                await ask(ws, action="PING", t=1)
+            await hold(1.2, ahead=5.0)
+            assert sink.vel[-1][1:] == (0.5, 0.3)
+            await hold(0.2, ahead=0.3 + 0.6)  # within SLOW: slower
+            assert 0 < sink.vel[-1][1] < 0.5
+            await hold(0.2, ahead=0.3 + 0.1)  # within STOP: no further ahead; it may still turn
+            assert sink.vel[-1][1:] == (0.0, 0.3)
+            server.snapshot(0)
+            assert fleet_of(server)["teleop"]["guard"] == {"scan": True, "ahead": 0.1, "behind": None, "blocked": ["ahead"]}
+            for _ in range(6):  # backing away is free
+                view.monitor.mapped("/a/scan", wall(0.4))
+                await ws.send(json.dumps({"action": "TELEOP", "robot": "a", "linear": -0.5, "angular": 0}))
+                await asyncio.sleep(0.05)
+            await ask(ws, action="PING", t=2)
+            assert sink.vel[-1][1] < 0
+    bridge(go, {**FILE, "robots": [{**FILE["robots"][0], "scan": "/a/scan", "radius": 0.3}, FILE["robots"][1]]})
 
 
 def test_the_model_says_who_is_driving():

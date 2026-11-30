@@ -53,3 +53,22 @@ def test_clearance_keeps_it_off_the_racks_themselves():
 
 def test_outside_the_building_is_no_goal():
     assert FLOOR.plan((0.0, 0.0), (20.0, 0.0)) is None
+
+
+def test_the_lidar_sees_racks_and_walls():
+    floor = Floor([(3.0, -1.0, 4.0, 1.0)], (-5.0, -5.0, 10.0, 5.0), clearance=0.4)
+    assert math.isclose(floor.ray((0.0, 0.0), 0.0, 12.0), 3.0)                 # the rack's near face, not its grown edge
+    assert math.isclose(floor.ray((0.0, 0.0), math.pi, 12.0), 5.0)             # the wall behind
+    assert math.isclose(floor.ray((0.0, 0.0), math.pi / 2, 12.0), 5.0)
+    assert math.isclose(floor.ray((0.0, 0.0), math.pi / 2, 2.0), 2.0)          # out of range: the limit
+    assert math.isclose(floor.ray((0.0, 2.0), 0.0, 12.0), 10.0)                # past the rack's end: the far wall
+
+
+def test_a_robot_pressed_against_a_rack_backs_out_and_plans_from_open_floor():
+    start = (NODES["Dock"][0], NODES["Dock"][1])
+    near = next((x, y) for x, y in ((a / 10, b / 10) for a in range(0, 160) for b in range(-20, 80))
+                if not FLOOR.free((x, y)) and FLOOR.nearest_free((x, y), 0.5) is not None
+                and BARE.free((x, y)))  # inside the clearance, not inside the rack
+    path = FLOOR.plan(near, start)
+    assert path is not None and FLOOR.free(path[0]) and math.dist(near, path[0]) <= 0.6
+    assert path[-1] == start

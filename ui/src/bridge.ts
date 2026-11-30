@@ -114,6 +114,9 @@ export interface RobotModel {
   task: { id: string | null; state: "idle" | "active" | "paused" | "failed" | "done"; last_node: string | null; route: string[]; nodes_total: number };
   capabilities: Capabilities;
   limits: { max_linear: number; max_angular: number };
+  // Control robots: the joystick's obstacle check (null: no lidar mapped) and what the robot was last told.
+  teleop?: { guard: { scan: boolean; ahead: number | null; behind: number | null; blocked: ("ahead" | "behind")[] } | null;
+    sent: [number, number] | null } | null;
   points: string[];
   vehicle_stop: boolean;
   unsupported?: string | null; // e.g. "VDA 5050 3.0": never OK, Operator stop only
@@ -348,6 +351,12 @@ export function useBridge(url: string) {
             break;
           case "fleet":
             setState((s) => ({ ...s, fleet: msg.robots, site: msg.site, broker: msg.broker, stopAll: msg.stop_all, notShown: msg.not_shown ?? s.notShown }));
+            break;
+          case "poses": // a robot being driven: where it is, 10 times a second, between fleet messages
+            setState((s) => {
+              const by = new Map<string, any>(msg.robots.map((r: any) => [r.id, r]));
+              return { ...s, fleet: s.fleet.map((r) => (by.has(r.id) ? { ...r, ...by.get(r.id) } : r)) };
+            });
             break;
           case "switches": // an admin flipped one: every panel follows at once
             setState((s) => ({ ...s, control: s.control && { ...s.control, enabled: msg.enabled, anonymous_view: msg.anonymous_view, styri_orders: msg.styri_orders } }));

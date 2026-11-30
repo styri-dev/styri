@@ -85,6 +85,10 @@ class SimNode(Node):
         else:
             self.create_timer(0.5, self._navigate)
 
+        # With a floor, the robot stops at racks and walls (its bumper), and its lidar sees them.
+        self._walls = self._floor(clearance=0.0)
+        if self._walls is not None:
+            robot.floor = self._floor(clearance=robot.limits.radius)
         self._last = time.monotonic()
         self.create_timer(1 / PHYSICS_HZ, self._step)
         self.create_timer(1.0, self._publish_battery)
@@ -163,9 +167,12 @@ class SimNode(Node):
         msg.angle_min, msg.angle_max = -math.pi, math.pi
         msg.angle_increment = 2 * math.pi / 360
         msg.range_min, msg.range_max = 0.1, 12.0
-        # A 4 x 4 m room around the robot, enough to look real in the preview.
-        msg.ranges = [float(min(12.0, 2.0 / max(abs(math.cos(a)), abs(math.sin(a)))))
-                      for a in (msg.angle_min + i * msg.angle_increment for i in range(360))]
+        angles = [msg.angle_min + i * msg.angle_increment for i in range(360)]
+        if self._walls is not None:  # what's really around it: racks and walls, from the robot's centre
+            r = self.robot
+            msg.ranges = [float(self._walls.ray((r.x, r.y), r.theta + a, msg.range_max)) for a in angles]
+        else:  # no floor: a 4 x 4 m room around the robot, enough to look real in the preview
+            msg.ranges = [float(min(12.0, 2.0 / max(abs(math.cos(a)), abs(math.sin(a))))) for a in angles]
         self._scan_pub.publish(msg)
 
     def _publish_status(self) -> None:
@@ -193,12 +200,12 @@ class SimNode(Node):
             msg.feedback.distance_remaining = float(max(0.0, 4.0 * (1 - (now - self._goal_started) / NAV_RUN)))
             self._feedback_pub.publish(msg)
 
-    def _floor(self) -> Floor | None:
+    def _floor(self, clearance: float | None = None) -> Floor | None:
         path = os.environ.get("SIM_FLOOR")
         if not path:
             return None
         try:
-            return Floor.load(path)
+            return Floor.load(path) if clearance is None else Floor.load(path, clearance)
         except (OSError, ValueError, KeyError, TypeError) as exc:
             logger.warning("SIM_FLOOR %s unreadable, driving straight: %s", path, exc)
             return None

@@ -29,7 +29,7 @@ from websockets.exceptions import ConnectionClosed
 
 from ..mapping import MODES
 from ..model import (COMMAND_STEPS, LISTEN_ONLY, Command, RobotView, advance, allowed, controlled, held_goal_step,
-                     is_stale, next_step, stop_over, stop_sent)
+                     is_stale, next_step, stop_over, stop_sent, to_site)
 from ..server import MAX_MESSAGE, MAX_MESSAGE_LOGGED_IN, BridgeServer, Session, peer_ip
 from ..sitemap import Graph, GraphError
 from . import commands
@@ -37,6 +37,7 @@ from .auth import ADMIN, ANONYMOUS, OPERATOR, AccountError, Accounts, Switches, 
 from .commands import CommandError
 from .modes import Modes
 from .sinks import LogSink, RosSink
+from .guard import Guard
 from .teleop import Teleop
 
 logger = logging.getLogger("styri_bridge")
@@ -51,6 +52,7 @@ ANONYMOUS_STOP_EVERY = 2.0  # seconds per robot, for stops without a login
 TRACKED = ("GOAL", "PAUSE", "RESUME", "CANCEL", "OPERATOR_STOP")  # the commands with steps to follow
 SESSION_WARNING = 120.0  # seconds before a session ends that the panel says so
 SESSION_CHECK = 5.0
+POSES_EVERY = 0.1  # while a robot is driven: its pose to every panel, 10 times a second
 
 
 class Refused(Exception):
@@ -75,6 +77,7 @@ class Control:
         self.clock = time.monotonic
         self._anonymous_stops: dict[int, float] = {}  # robot index -> last stop without a login
         self._drives: dict[int, float] = {}  # robot index -> when the drive started
+        self.guards: dict[int, Guard] = {}  # robot index -> its lidar's view, for the joystick
         self._saving = asyncio.Lock()
 
     def attach(self) -> "Control":
@@ -116,6 +119,8 @@ class Control:
         b.on_fleet.append(self._follow_commands)
         b.background.append(self._start_watchdog)
         b.background.append(self._watch_sessions)
+        b.background.append(self._poses)
+        b.on_fleet_built.append(self._guards_in)
         return self
 
     async def _start_watchdog(self) -> None:
@@ -123,6 +128,42 @@ class Control:
 
     def _ros_node(self, view: RobotView, node) -> None:
         self.sinks[view.index] = RosSink(node, view, self._sink_refused)
+        self.guard(view)
+
+    def guard(self, view: RobotView) -> Guard | None:
+        """The robot's obstacle guard, from its mapped `scan`: made once, fed by its lidar."""
+        link = view.map.link
+        if not link.scan:
+            return None
+        if view.index not in self.guards:
+            g = self.guards[view.index] = Guard(link.radius)
+            view.monitor.taps[link.scan] = lambda msg: g.scan(msg, self.clock())
+        return self.guards[view.index]
+
+    def _teleop_view(self, view: RobotView) -> dict | None:
+        """For the panel: what the joystick's obstacle check sees, and what the robot was last told."""
+        if not allowed(view)["can_teleop"]:
+            return None
+        g = self.guards.get(view.index)
+        sent = self.teleop.sent(view.index)
+        return {"guard": g.view(self.clock()) if g else None, "sent": list(sent) if sent else None}
+
+    def _guards_in(self, message: dict) -> None:
+        by_id = {v.id: v for v in self.bridge.robots}
+        for r in message["robots"]:
+            view = by_id.get(r["id"])
+            r["teleop"] = self._teleop_view(view) if view else None
+
+    async def _poses(self) -> None:
+        """While a robot is driven, its pose goes out 10 times a second, not just with each fleet message."""
+        while True:
+            await asyncio.sleep(POSES_EVERY)
+            driven = [v for v in self.bridge.robots if self.teleop.driver(v.index) is not None]
+            if driven:
+                self.bridge.publish_threadsafe({"type": "poses", "robots": [
+                    {"id": v.id, "pose": to_site(v.live.pose, v.map.link.map_offset), "velocity": v.live.velocity,
+                     "teleop": self._teleop_view(v)}
+                    for v in driven]})
 
     def _sink_refused(self, view: RobotView, what: str) -> None:
         """The last line: a sink was asked to send to a listen robot. Never expected; logged if it happens."""
@@ -625,8 +666,9 @@ class Control:
         angular = commands.clamp(commands.number(data, "angular"), link.max_angular)
         sink = self._sink(view)
         started = self.teleop.driver(view.index) is None
+        g = self.guard(view)
         if not self.teleop.drive(view.index, session, linear, angular, sink.velocity,
-                                 lambda reason: self._drive_ended(session, view, reason)):
+                                 lambda reason: self._drive_ended(session, view, reason), g.cap if g else None):
             raise Refused(OTHER_DRIVER)
         if started:
             stop_over(view.live)

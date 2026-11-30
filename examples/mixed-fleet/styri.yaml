@@ -22,6 +22,8 @@ robots:
     pause_topic: /amr01/pause   # this sim's way to pause; Nav2 has no standard one
     pose: /amr01/amcl_pose
     odom: /amr01/odom
+    scan: /amr01/scan     # the joystick slows, then stops short of what its lidar sees
+    radius: 0.3           # metres: its footprint, for that check
     max_linear: 0.5
     max_angular: 1.0
     points:
