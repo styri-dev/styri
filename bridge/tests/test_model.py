@@ -265,7 +265,7 @@ def test_each_end_of_a_stop_is_logged_once():
     class Log(Quiet):
         msgs = []
 
-        def add(self, kind, msg, source):
+        def add(self, kind, msg, source, level=None):
             self.msgs.append(msg)
 
     server = BridgeServer(four_robots(), AuditLog(":memory:"))

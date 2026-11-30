@@ -16,14 +16,21 @@ interface Row {
   cmd: CommandView | null;
   note: string;
   kind?: string; // an event's kind
+  level?: "fault" | "warn" | null; // a robot's own status (its error, a reading, an incident from it)
+  source?: string;
 }
 
-const isProblem = (r: Row) => r.kind === "warning" || (!!r.cmd && ["warn", "fault"].includes(r.cmd.tone));
+const isProblem = (r: Row) => r.kind === "warning" || !!r.level || (!!r.cmd && ["warn", "fault"].includes(r.cmd.tone));
+/** A browser opening or closing the panel: hidden unless "Show connections" is on. */
+export const isConnection = (r: Row) => r.kind === "connection" && r.source === "browser";
+
+/** The status cell of an event. Colour only for a robot's own status: ◆ red fault, ▲ amber warning. */
+export const LEVEL = { fault: { g: "◆", w: "Fault", tone: "tone-fault" }, warn: { g: "▲", w: "Warning", tone: "tone-warn" } } as const;
 
 function eventRow(e: ActivityEvent, names: Set<string>): Row {
   const [head, ...rest] = e.msg.split(" · ");
   const named = rest.length > 0 && names.has(head);
-  return { key: `e${e.id}`, ts: e.ts, user: "—", robot: named ? head : "—", what: named ? rest.join(" · ") : e.msg, cmd: null, note: "", kind: e.kind };
+  return { key: `e${e.id}`, ts: e.ts, user: "—", robot: named ? head : "—", what: named ? rest.join(" · ") : e.msg, cmd: null, note: "", kind: e.kind, level: e.level, source: e.source };
 }
 
 function Pick({ label, value, options, onChange }: { label: string; value: string; options: [string, string][]; onChange: (v: string) => void }) {
@@ -46,6 +53,7 @@ export function Activity({ ctx }: { ctx: PanelContext }) {
   const [status, setStatus] = useState("all");
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [every, setEvery] = useState(false); // each refused attempt, not one line per minute
+  const [conns, setConns] = useState(false); // browsers connecting and disconnecting
   const loggedIn = access.loggedIn;
   useEffect(() => {
     if (!loggedIn) return;
@@ -69,7 +77,7 @@ export function Activity({ ctx }: { ctx: PanelContext }) {
     return [...commands, ...events].sort((a, b) => b.ts - a.ts);
   }, [state.audit, state.events, state.hello, loggedIn, site]);
 
-  const shown = rows.filter((r) => (robot === "all" || r.robot === robot) && (user === "all" || r.user === user)
+  const shown = rows.filter((r) => (conns || !isConnection(r)) && (robot === "all" || r.robot === robot) && (user === "all" || r.user === user)
     && (what === "all" || r.what === what) && (status === "all" || isProblem(r)));
   const uniq = (key: (r: Row) => string) => [...new Set(rows.map(key))].filter((v) => v !== "—").sort().map((v): [string, string] => [v, v]);
   const exportCsv = () => {
@@ -85,6 +93,7 @@ export function Activity({ ctx }: { ctx: PanelContext }) {
   };
   const statusOf = (r: Row) => (r.cmd
     ? <span className={`status status--sm tone-${r.cmd.tone}`}><span className="mono">{r.cmd.glyph}</span>{r.cmd.label}</span>
+    : r.level ? <span className={`status status--sm ${LEVEL[r.level].tone}`} data-level={r.level}><span className="mono">{LEVEL[r.level].g}</span>{LEVEL[r.level].w}</span>
     : r.kind === "warning" ? <span className="status status--sm text-1"><span className="mono">▲</span>Warning</span>
     : <span className="status status--sm text-3">—</span>);
   const time = (r: Row) => (new Date(r.ts * 1000).toDateString() === new Date(now).toDateString() ? clock(new Date(r.ts * 1000)) : eventTime(r.ts, now));
@@ -102,6 +111,10 @@ export function Activity({ ctx }: { ctx: PanelContext }) {
             <span>Show every attempt</span>
           </label>
         )}
+        <label className={`filter ${conns ? "is-on" : ""}`} title="Browsers opening and closing this panel">
+          <input type="checkbox" data-testid="show-connections" checked={conns} onChange={(e) => setConns(e.target.checked)} />
+          <span>Show connections</span>
+        </label>
         <span className="spacer" />
         {!phone && (
           <div className="activity__export">

@@ -22,7 +22,7 @@ class Log:
     def __init__(self):
         self.events = []
 
-    def add(self, kind, msg, source):
+    def add(self, kind, msg, source, level=None):
         self.events.append((kind, msg))
 
 

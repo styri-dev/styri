@@ -31,15 +31,29 @@ ALLOWED: dict[str, list[str]] = {
     "view.ts": ['no_reply: { label: "No reply"', 'not_confirmed: { label: "Not confirmed", glyph: "◆"'],
     "control/Header.tsx": ["${f} fault", "${w} warning", "waiting behind another", '"all OK"', 'l: "NOT confirmed"'],
     "control/RobotCard.tsx": ["const stopTone", "card__vnum"],
-    "tabs/Activity.tsx": ['const bad = r.cmd?.tone === "fault"', 'var(--fault-bg)'],  # a stop not confirmed
+    "tabs/Activity.tsx": ['const bad = r.cmd?.tone === "fault"', 'var(--fault-bg)',  # a stop not confirmed
+                          "export const LEVEL"],  # a robot's own error, reading or incident, by its level
     "tabs/Fleet.tsx": ["ftile__reason", "ftile__vnum", "ftile__batnum", "flist__bat", "const bg = (v: RobotView)", "walltile__num"],
     "tabs/SiteMap.tsx": ["const FILL", "const fill =", "const ring =", "flist__bat", "labels.push({ ...b, text, color"],
     "tabs/RobotPage.tsx": ['e.level === "FATAL"', "v.batteryLow", "r.warnings.map"],
 }
 
 
+# Where robot status must keep its colour: removing one is as wrong as adding one elsewhere.
+REQUIRED: dict[str, list[str]] = {
+    # An Activity line about a robot's own status follows its severity: a FATAL or FAULT error, or an
+    # incident from one, is red ◆ Fault; a warning amber ▲. The level comes from the bridge (Activity.add).
+    "tabs/Activity.tsx": ['fault: { g: "◆", w: "Fault", tone: "tone-fault" }', 'warn: { g: "▲", w: "Warning", tone: "tone-warn" }',
+                          "r.level ? <span className={`status status--sm ${LEVEL[r.level].tone}`}"],
+    "styles/index.css": [".tone-fault, .v-fault { color: var(--fault-fg); }", ".tone-warn, .v-warn { color: var(--warn-fg); }"],
+}
+
+
 def check(root: Path = ROOT) -> list[str]:
     problems = []
+    for rel, needed in REQUIRED.items():
+        text = (root / rel).read_text()
+        problems += [f"{rel}: robot status must keep its colour here: {n}" for n in needed if n not in text]
     for path in sorted([*root.rglob("*.css"), *root.rglob("*.ts"), *root.rglob("*.tsx")]):
         rel = path.relative_to(root).as_posix()
         if rel.startswith("pro/") or "/tokens/" in f"/{rel}":

@@ -107,8 +107,8 @@ class _Tagged:
     def __init__(self, activity: Activity, name: str):
         self.activity, self.name = activity, name
 
-    def add(self, kind: str, msg: str, source: str) -> None:
-        self.activity.add(kind, f"{self.name} · {msg}", source)
+    def add(self, kind: str, msg: str, source: str, level: str | None = None) -> None:
+        self.activity.add(kind, f"{self.name} · {msg}", source, level=level)
 
 
 class BridgeServer:

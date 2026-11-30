@@ -200,17 +200,20 @@ class Activity:
         self.audit = audit
         self.publish = publish  # set by the server: callable(dict), thread-safe
 
-    def add(self, kind: str, msg: str, source: str) -> None:
+    def add(self, kind: str, msg: str, source: str, level: str | None = None) -> None:
+        """level: "fault" or "warn" when the line is a robot's own status (an error, a reading over its
+        limit, an incident from it), which the panel shows in that status's colour. None: neutral."""
         assert kind in ACTIVITY_KINDS, kind
+        assert level in (None, "fault", "warn"), level
         ts = time.time()
         with self.audit._lock:
             cur = self.audit._db.execute(
                 "INSERT INTO events (ts, kind, client, user, action, detail) VALUES (?, ?, NULL, NULL, NULL, ?)",
-                (ts, kind, json.dumps({"msg": msg, "source": source})),
+                (ts, kind, json.dumps({"msg": msg, "source": source, **({"level": level} if level else {})})),
             )
             event_id = cur.lastrowid
         if self.publish:
-            self.publish({"type": "event", "event": {"id": event_id, "ts": ts, "kind": kind, "msg": msg, "source": source}})
+            self.publish({"type": "event", "event": {"id": event_id, "ts": ts, "kind": kind, "msg": msg, "source": source, "level": level}})
 
     def recent(self, limit: int = 2000) -> list[dict]:
         with self.audit._lock:
@@ -220,5 +223,5 @@ class Activity:
         events = []
         for id_, ts, kind, detail in rows:
             d = json.loads(detail) if detail else {}
-            events.append({"id": id_, "ts": ts, "kind": kind, "msg": d.get("msg", ""), "source": d.get("source", "")})
+            events.append({"id": id_, "ts": ts, "kind": kind, "msg": d.get("msg", ""), "source": d.get("source", ""), "level": d.get("level")})
         return events

@@ -20,6 +20,10 @@
 - **The control note says what control means:** "Control is allowed on this panel · 2 in Control,
   2 in Listen", and that each robot's own mode decides. After "Got it" it's one short line on every
   page, with an ⓘ for the full text.
+- **Activity: a robot's own status in its colour, connections on request.** A line about a robot's
+  error, a reading over its limit, or an incident from it carries a level from the bridge
+  (`Activity.add(..., level=)`): a FATAL or FAULT is red ◆ Fault, a warning amber ▲. Browsers
+  connecting and disconnecting are hidden unless "Show connections" is on.
 - **Paused, and by whom.** A robot in Listen that's paused says it was paused by the system that
   controls it, not from Styri. Paused from Styri says who.
 - **Incidents tab.** Styri Core shows what the flight recorder in Styri Pilot does, and records

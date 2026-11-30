@@ -55,7 +55,11 @@ test("low battery raises a warning and logs it", async ({ page }) => {
   await expect(tile(page, "BATTERY")).toContainText("▲ BATTERY");
 
   await page.getByRole("link", { name: "Activity" }).click();
-  await expect(page.locator(".arow[data-kind=warning]").first()).toContainText("Battery below 25 %");
+  const low = page.locator(".arow[data-kind=warning]", { hasText: "Battery below 25 %" }).first();
+  await expect(low).toBeVisible();
+  // A robot's own warning: amber ▲ Warning, its status colour.
+  await expect(low.locator('[data-level="warn"]')).toHaveText("▲Warning");
+  await expect(low.locator('[data-level="warn"]')).toHaveClass(/tone-warn/);
   await expect(page.getByText("Robot status changed OK → WARNING").first()).toBeVisible();
 
   fault("battery:90");
@@ -68,7 +72,13 @@ test("a diagnostics error is a fault", async ({ page }) => {
   fault("motor_fault");
   await expect(hero(page)).toHaveAttribute("data-health", "fault");
   await expect(hero(page)).toContainText("motor_right reports Overcurrent.");
+  // In Activity: an error is a fault, red ◆ Fault, not an amber warning.
+  await page.getByRole("link", { name: "Activity" }).click();
+  const line = page.locator(".arow", { hasText: "motor_right: Overcurrent" }).first();
+  await expect(line.locator('[data-level="fault"]')).toHaveText("◆Fault");
+  await expect(line.locator('[data-level="fault"]')).toHaveClass(/tone-fault/);
   fault("clear");
+  await detail(page);
   await expect(hero(page)).toHaveAttribute("data-health", "ok");
 });
 
@@ -85,6 +95,11 @@ test("a silent robot goes stale, then recovers", async ({ page }) => {
 
 test("activity log filters and exports CSV", async ({ page }) => {
   await page.getByRole("link", { name: "Activity" }).click();
+  // Browsers connecting and disconnecting are there only with "Show connections".
+  await expect(page.locator(".arow", { hasText: "Browser connected" })).toHaveCount(0);
+  await page.getByTestId("show-connections").check();
+  await expect(page.locator(".arow", { hasText: "Browser connected" }).first()).toBeVisible();
+  await page.getByTestId("show-connections").uncheck();
   await page.getByLabel("Status").selectOption("problems");
   const kinds = await page.locator(".arow[data-kind]").evaluateAll((rows) => rows.map((r) => r.getAttribute("data-kind")));
   expect(kinds.length).toBeGreaterThan(0);

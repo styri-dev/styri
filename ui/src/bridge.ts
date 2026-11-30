@@ -241,6 +241,7 @@ export interface ActivityEvent {
   kind: EventKind;
   msg: string;
   source: string;
+  level?: "fault" | "warn" | null; // a robot's own status: its colour. None: neutral
 }
 
 export interface TopicMessage {

@@ -294,7 +294,7 @@ class Monitor:
                 continue
             if level in (1, 2) and level > prev:
                 self.activity.add("warning", f"{name}: {message or ('error' if level == 2 else 'warning')}",
-                                  self.robot.diagnostics_topic)
+                                  self.robot.diagnostics_topic, level="fault" if level == 2 else "warn")
             elif level == 0 and prev in (1, 2):
                 self.activity.add("state", f"{name} back to OK", self.robot.diagnostics_topic)
             self._diag_levels[name] = level
@@ -385,7 +385,7 @@ class Monitor:
             msg = f"{v.label} {word} {_num(bound, v.unit)}" if bound is not None else f"{v.label} out of range"
         else:
             msg = f"{v.label}: {('true' if value else 'false') if v.kind == 'bool' else value}"
-        self.activity.add("warning", msg, source)
+        self.activity.add("warning", msg, source, level=level)
 
     def _mapping_rows(self, now: float, tiles: dict[str, dict]) -> list[dict]:
         """Each mapping and whether it's working, for the banner and the Configuration view."""
