@@ -31,7 +31,7 @@ MISSING_GRACE = 6.0  # seconds of discovery before a mapped topic counts as miss
 
 
 class Activity(Protocol):
-    def add(self, kind: str, msg: str, source: str) -> None: ...
+    def add(self, kind: str, msg: str, source: str, level: str | None = None) -> None: ...
 
 
 @dataclass

@@ -27,3 +27,15 @@ def test_a_robots_line_in_a_fleet_keeps_its_level():
     sent = []
     _Tagged(Activity(AuditLog(":memory:"), sent.append), "agv-102").add("warning", "pathBlocked: Obstacle", "vda", level="fault")
     assert sent[0]["event"]["msg"] == "agv-102 · pathBlocked: Obstacle" and sent[0]["event"]["level"] == "fault"
+
+
+
+def test_styri_check_monitors_a_low_battery_without_tripping():
+    # A robot's monitor calls add(..., level=) on whatever it was given: styri check gives it a Quiet one.
+    from styri_bridge.check import Quiet
+    from styri_bridge.mapping import from_env
+    from styri_bridge.monitor import Monitor
+    m = Monitor(Quiet(), from_env({}))
+    m.discovered([("/battery_state", "sensor_msgs/msg/BatteryState")], lambda t: True)
+    m.mapped("/battery_state", {"percentage": 0.18, "voltage": 24.5})
+    assert m.evaluate()["battery"]["level"] != "ok"

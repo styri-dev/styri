@@ -91,7 +91,7 @@ def show(lines: list[Line], out: Out) -> int:
 
 
 class Quiet:
-    def add(self, kind, msg, source):
+    def add(self, kind, msg, source, level=None):
         pass
 
 
