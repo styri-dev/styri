@@ -418,16 +418,21 @@ class VdaClient:
         return await self._instant(v, "cancelOrder")
 
     async def goal(self, view: RobotView, node_id: str | None = None, x: float | None = None,
-                   y: float | None = None) -> dict:
-        """Send the robot along the graph to a node, or to the node nearest a point on the site map."""
+                   y: float | None = None, stops: list | None = None) -> dict:
+        """Send the robot along the graph to a node, or to the node nearest a point on the site map. With `stops`
+        ((node, x, y, theta) each), one order through them all, in order; a theta is the heading at that node."""
         v = self.vehicle(view)
         if self.graph is None:
             raise VdaError("no node graph: set site.graph in styri.yaml")
         if view.live.task_state in ("active", "paused"):
             raise VdaError("this robot already has an order: cancel it first")
-        goal = self.graph.nodes.get(node_id) if node_id else self.graph.nearest(x, y)
-        if goal is None:
-            raise VdaError(f"no node {node_id} in the graph" if node_id else "the graph has no nodes")
+        stops = stops or [(node_id, x, y, None)]
+        targets = []
+        for node, sx, sy, theta in stops:
+            goal = self.graph.nodes.get(node) if node else self.graph.nearest(sx, sy)
+            if goal is None:
+                raise VdaError(f"no node {node} in the graph" if node else "the graph has no nodes")
+            targets.append((goal, theta))
         offset = view.map.link.map_offset
         pose = to_site(view.live.pose, offset)
         # After a stop a vehicle may stand partway along an edge, so its last node can be
@@ -445,12 +450,20 @@ class VdaClient:
         if off_by > self.settings.max_off_graph and pose and self.graph.off_edges(pose["x"], pose["y"]) > ON_EDGE:
             raise VdaError(f"Robot is {off_by:.1f} m from the nearest node. "
                            "Move it onto the route with its own controls, then retry.")
-        route = self.graph.route(start.id, goal.id)
-        if route is None:
-            raise VdaError(f"no route from {start.id} to {goal.id}")
+        nodes, edges, thetas, here = [start], [], {}, start
+        for goal, theta in targets:
+            leg = self.graph.route(here.id, goal.id)
+            if leg is None:
+                raise VdaError(f"no route from {here.id} to {goal.id}")
+            nodes += leg[0][1:]
+            edges += leg[1]
+            if theta is not None:
+                thetas[len(nodes) - 1] = theta
+            here = goal
         v.orders_sent += 1
         order_id = f"styri-{int(time.time())}-{v.orders_sent}"
-        return await self.send(v, "order", orders.order(order_id, *route, offset, start_deviation=off_by * 1.1 + 0.1))
+        return await self.send(v, "order", orders.order(order_id, nodes, edges, offset,
+                                                         start_deviation=off_by * 1.1 + 0.1, thetas=thetas))
 
     async def operator_stop(self, view: RobotView) -> dict:
         """startPause then cancelOrder in one message, repeated until the vehicle stands still.

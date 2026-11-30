@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import math
 import time
 import urllib.error
 import urllib.request
@@ -1074,3 +1075,78 @@ def test_the_user_list_says_who_is_online():
     assert accounts.list()[0]["active"] is False
     accounts.open_session("olive")
     assert accounts.list()[0]["active"] is True
+
+
+# ---- goals: heading, a route of stops, replace -----------------------------------
+
+def test_a_goal_with_no_heading_ends_facing_the_way_it_came_and_one_with_a_heading_keeps_it():
+    async def go(url, server, audit, sink, control):
+        server.robots[0].live.pose = {"x": 0.0, "y": 0.0, "theta": 0.0, "map_id": None}
+        async with connect(url) as ws:
+            await login(ws)
+            assert (await ask(ws, action="GOAL", robot="a", x=0, y=3))["type"] == "ack"
+            assert sink.calls[-1] == ("goal", 0, 3, pytest.approx(math.pi / 2))  # north, the way it drives
+            server.robots[0].live.command = None
+            assert (await ask(ws, action="GOAL", robot="a", x=0, y=3, theta=math.pi))["type"] == "ack"
+            assert sink.calls[-1] == ("goal", 0, 3, pytest.approx(math.pi))
+    bridge(go)
+
+
+def test_a_robot_with_a_goal_refuses_another_unless_it_is_a_replace():
+    async def go(url, server, audit, sink, control):
+        live = server.robots[0].live
+        async with connect(url) as ws:
+            await login(ws)
+            live.task_state = "active"
+            reply = await ask(ws, action="GOAL", robot="a", x=1, y=1)
+            assert reply["error"] == "This robot already has a goal. Replace it, or cancel it first."
+            assert not [c for c in sink.calls if c[0] == "goal"]
+            assert (await ask(ws, action="GOAL", robot="a", x=1, y=1, replace=True))["type"] == "ack"
+            assert [c[0] for c in sink.calls] == ["cancel", "goal"]  # the old one cancelled first
+            stops = [{"x": i, "y": 0} for i in range(11)]
+            assert "1 to 10" in (await ask(ws, action="GOAL", robot="a", stops=stops, replace=True))["error"]
+    bridge(go)
+
+
+def test_a_route_sends_each_stop_when_the_last_is_reached():
+    async def go(url, server, audit, sink, control):
+        view, live = server.robots[0], server.robots[0].live
+        live.pose = {"x": 0.0, "y": 0.0, "theta": 0.0, "map_id": None}
+        async with connect(url) as ws:
+            await login(ws)
+            reply = await ask(ws, action="GOAL", robot="a", stops=[{"x": 2, "y": 0}, {"point": "dock"}, {"x": 2, "y": 2, "theta": 1.0}])
+            assert reply["type"] == "ack"
+            assert sink.calls[-1] == ("goal", 2, 0, 0.0)
+            for n, (goal_id, then) in enumerate([("g1", ("goal", 1, 2, 0)), ("g2", ("goal", 2, 2, 1.0))], start=1):
+                live.task_id, live.task_state = goal_id, "active"
+                server.fleet()
+                assert view.live.command.status == "running" and view.live.command.stop == (n, 3)
+                live.task_state = "done"
+                server.fleet()  # stop n reached: the next goes out
+                await asyncio.sleep(0.05)
+                assert sink.calls[-1][:3] == then[:3] and sink.calls[-1][3] == pytest.approx(then[3])
+                assert view.live.command.stop == (n + 1, 3) and view.live.command.status == "running"
+                assert fleet_of(server)["command"]["stop"] == [n + 1, 3]
+            live.task_id, live.task_state = "g3", "active"
+            server.fleet()
+            live.task_state = "done"
+            server.fleet()
+            assert view.live.command.status == "done" and view.index not in control.routes
+            (row,) = rows(audit, "command")
+            assert row["status"] == "done" and row["stop"] == [3, 3] and row["payload"]["stops"] == 3
+    bridge(go)
+
+
+def test_cancel_ends_a_route():
+    async def go(url, server, audit, sink, control):
+        live = server.robots[0].live
+        async with connect(url) as ws:
+            await login(ws)
+            await ask(ws, action="GOAL", robot="a", stops=[{"x": 2, "y": 0}, {"x": 3, "y": 0}])
+            live.task_id, live.task_state = "g1", "active"
+            assert (await ask(ws, action="CANCEL", robot="a"))["type"] == "ack"
+            live.task_state = "idle"
+            server.fleet()
+            await asyncio.sleep(0.05)
+            assert [c[0] for c in sink.calls].count("goal") == 1 and not control.routes
+    bridge(go)

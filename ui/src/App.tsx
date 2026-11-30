@@ -21,14 +21,20 @@ const WIDE = 1280; // the fleet list beside the map
 
 export type View = "fleet" | "map" | "activity" | "incidents" | "topics" | "robot" | "login" | "users" | "configuration";
 
-/** Send to…: tap the map, then confirm. */
-export interface SendPlan {
-  step: "pick" | "confirm";
+/** One place on a Send to…: where, how it's reached, and the heading to end on (null: any). */
+export interface SendStop {
   dest?: string;
   via?: string;
   node?: string;
   point?: [number, number];
   path?: [number, number][]; // site metres
+  theta?: number | null; // radians, counter-clockwise from the map's x axis
+}
+
+/** Send to…: tap the map, then confirm. The stop being picked, after any stops already added (a route). */
+export interface SendPlan extends SendStop {
+  step: "pick" | "confirm";
+  stops?: SendStop[];
 }
 
 export interface PanelUi {

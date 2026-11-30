@@ -45,6 +45,7 @@ class Command:
     status: str = "sent"       # a step, or rejected, failed, cancelled, not_confirmed; a stop's own words for a stop
     steps: list = field(default_factory=lambda: ["sent"])
     reason: str | None = None
+    stop: tuple | None = None  # a route: (the stop it's heading for, how many), counting from 1
 
 
 @dataclass
@@ -262,7 +263,7 @@ def describe_command(cmd: Command | None) -> dict | None:
     if cmd is None:
         return None
     return {"id": cmd.row, "action": cmd.action, "user": cmd.user, "at": cmd.at, "node": cmd.node, "point": cmd.point,
-            "status": cmd.status, "steps": cmd.steps, "reason": cmd.reason}
+            "status": cmd.status, "steps": cmd.steps, "reason": cmd.reason, "stop": list(cmd.stop) if cmd.stop else None}
 
 
 def off_graph(view: RobotView, pose: dict | None, graph: Graph | None, limit: float) -> float | None:

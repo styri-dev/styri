@@ -44,6 +44,7 @@ NAV_RUN, NAV_GAP = 8.0, 4.0
 # SIM_FLOOR=<obstacles.json>: it plans around the floor's racks and walls, and turns
 # down a goal on one; without it, it drives straight there.
 NAV_SPEED = 0.5  # m/s
+TURN_STEP = 0.15  # radians per 0.1 s, turning to a goal's heading at the end
 
 
 class SimNode(Node):
@@ -231,11 +232,17 @@ class SimNode(Node):
     def _drive_to(self, handle):
         """Along the planned path, stopping for a cancel. Runs in its own thread."""
         result = NavigateToPose.Result()
+        self._goal_seq = mine = getattr(self, "_goal_seq", 0) + 1  # a newer goal takes over, as in Nav2
         path = self._path(handle.request)
         if path is None:  # the robot moved since the goal came in, and there's no way now
             handle.abort()
             return result
-        while path:
+        q = handle.request.pose.pose.orientation
+        heading = 2 * math.atan2(q.z, q.w)
+        while path or abs(math.remainder(heading - self.robot.theta, 2 * math.pi)) > 0.02:
+            if self._goal_seq != mine:
+                handle.abort()
+                return result
             if handle.is_cancel_requested:
                 handle.canceled()
                 return result
@@ -243,6 +250,11 @@ class SimNode(Node):
                 handle.abort()
                 return result
             if self._nav_paused:
+                time.sleep(0.1)
+                continue
+            if not path:  # there: turn to the goal's heading
+                turn = math.remainder(heading - self.robot.theta, 2 * math.pi)
+                self.robot.theta = math.remainder(self.robot.theta + max(-TURN_STEP, min(TURN_STEP, turn)), 2 * math.pi)
                 time.sleep(0.1)
                 continue
             (x, y), here = path[0], (self.robot.x, self.robot.y)

@@ -673,3 +673,18 @@ def verdict(view):
     snap = view.monitor.evaluate()
     overlay_health(view, snap)
     return model_describe(view, snap)["verdict"]
+
+
+def test_a_route_is_one_order_through_every_stop_with_a_heading_where_asked():
+    import math
+    c, view = client()
+    feed(c, "state", state())
+    asyncio.run(c.goal(view, stops=[("c", None, None, math.pi / 2), ("a", None, None, None)]))
+    (order,) = sent(c, "order")
+    assert schema.problems("order", order) == []
+    assert [n["nodeId"] for n in order["nodes"]] == ["a", "b", "c", "b", "a"]  # out to c and back, one order
+    assert [e["edgeId"] for e in order["edges"]] == ["ab", "bc", "bc", "ab"]
+    assert [n["sequenceId"] for n in order["nodes"]] == [0, 2, 4, 6, 8]
+    at_c = order["nodes"][2]["nodePosition"]
+    assert math.isclose(at_c["theta"], math.pi / 2) and at_c["allowedDeviationTheta"] == 0.1
+    assert all("theta" not in n["nodePosition"] for i, n in enumerate(order["nodes"]) if i != 2)  # elsewhere: any

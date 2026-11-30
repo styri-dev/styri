@@ -20,7 +20,9 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import time
+from dataclasses import dataclass
 from http import HTTPStatus
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -47,6 +49,8 @@ ALREADY = {"PAUSE": "Already paused. Nothing sent.", "RESUME": "Not paused. Noth
 GRAPH_CHANGED = "The graph changed since you opened it. Reload."
 STALE = "This robot's data is stale: teleop and waypoints are off. Operator stop stays available."
 OTHER_DRIVER = "Being driven by another session"
+BUSY = "This robot already has a goal. Replace it, or cancel it first."
+REPLACE_WAIT = 5.0  # seconds a VDA 5050 vehicle has to drop its order before the new one goes
 AUDIT_ROWS = 200
 ANONYMOUS_STOP_EVERY = 2.0  # seconds per robot, for stops without a login
 TRACKED = ("GOAL", "PAUSE", "RESUME", "CANCEL", "OPERATOR_STOP")  # the commands with steps to follow
@@ -57,6 +61,14 @@ POSES_EVERY = 0.1  # while a robot is driven: its pose to every panel, 10 times 
 
 class Refused(Exception):
     """A command that won't be sent. The message is for the operator."""
+
+
+@dataclass
+class Route:
+    """A ROS 2 robot's stops after the one it's heading for: the bridge sends each when the last is reached."""
+    left: list            # commands.Goal, in site coordinates, each with a heading
+    total: int
+    at: tuple             # the stop it's heading for: x, y
 
 
 class Control:
@@ -78,6 +90,7 @@ class Control:
         self._anonymous_stops: dict[int, float] = {}  # robot index -> last stop without a login
         self._drives: dict[int, float] = {}  # robot index -> when the drive started
         self.guards: dict[int, Guard] = {}  # robot index -> its lidar's view, for the joystick
+        self.routes: dict[int, Route] = {}  # robot index -> a ROS 2 route's stops still to send
         self._saving = asyncio.Lock()
 
     def attach(self) -> "Control":
@@ -498,6 +511,7 @@ class Control:
         """Into listen: end Styri's own sending now. A joystick lets go; a stop stops repeating.
         The robot keeps what it was doing: its orders now come from the other system."""
         self.teleop.release(view.index, "listen")
+        self.routes.pop(view.index, None)
         self.stopping.discard(view.index)
         if self.vda is not None and view.map.link.protocol == "vda5050":
             self.vda.vehicle(view).stop_until = 0.0
@@ -573,6 +587,8 @@ class Control:
         live, old = view.live, view.live.command
         if old and old.action == "GOAL" and old.status in COMMAND_STEPS[:3]:
             live.goal = old
+        if action in ("OPERATOR_STOP", "CANCEL"):
+            self.routes.pop(view.index, None)
         if live.goal and action in ("OPERATOR_STOP", "CANCEL", "GOAL"):
             self._goal_step(live.goal, "interrupted", None)
             live.goal = None
@@ -583,13 +599,17 @@ class Control:
 
     @staticmethod
     def _track(view: RobotView, action: str, row: int, user: str, data: dict, sent: dict, before: str | None) -> None:
-        point = (data["x"], data["y"]) if isinstance(data.get("x"), (int, float)) and isinstance(data.get("y"), (int, float)) else None
+        place = (data.get("stops") or [data])[0] if action == "GOAL" and isinstance(data.get("stops"), list) else data
+        point = (place["x"], place["y"]) if isinstance(place.get("x"), (int, float)) and isinstance(place.get("y"), (int, float)) else None
         view.live.command = Command(row, action, user, time.time(), time.monotonic(), node=(sent.get("nodes") or [None])[-1],
-                                    point=point, order=sent.get("order_id"), before=before)
+                                    point=point, order=sent.get("order_id"), before=before,
+                                    stop=(1, sent["stops"]) if sent.get("stops") and not sent.get("order_id") else None)
 
     def _follow_commands(self) -> None:
         """Each command's next step, from what its robot reports. In the model for the panel, in the log to keep."""
         for view in self.bridge.robots:
+            if self._next_stop(view):
+                continue
             step = next_step(view)
             if step is not None:
                 self._goal_step(view.live.command, *step)
@@ -622,7 +642,14 @@ class Control:
     async def _send(self, view: RobotView, action: str, data: dict) -> dict:
         sink = self._sink(view)
         if action == "GOAL":
-            sent = await self._goal(view, sink, commands.goal(data))
+            places = [self._place(view, g) for g in commands.stops(data)]
+            busy = view.live.task_state in ("active", "paused") or view.index in self.routes
+            if busy and data.get("replace") is not True:
+                raise Refused(BUSY)
+            self.routes.pop(view.index, None)
+            if busy:
+                await self._drop_current(view, sink)
+            sent = await self._goal(view, sink, places)
             stop_over(view.live)
             return sent
         if action == "PAUSE":
@@ -631,25 +658,85 @@ class Control:
             await sink.resume(view)
             stop_over(view.live)
         elif action == "CANCEL":
+            self.routes.pop(view.index, None)
             await sink.cancel(view)
         elif action == "OPERATOR_STOP":
             await self._operator_stop(view, sink)
         return {}
 
-    async def _goal(self, view: RobotView, sink, goal: commands.Goal) -> dict:
+    @staticmethod
+    def _place(view: RobotView, goal: commands.Goal) -> commands.Goal:
+        """A saved point, as coordinates; anything else as it is."""
+        if goal.point is None:
+            return goal
+        found = next((p for p in view.map.link.points if p[0] == goal.point), None)
+        if found is None:
+            raise Refused(f"no saved point {goal.point!r} for this robot")
+        return commands.Goal(x=found[1], y=found[2], theta=found[3])
+
+    async def _drop_current(self, view: RobotView, sink) -> None:
+        """Replace: cancel what the robot is doing first. A VDA 5050 vehicle takes a new order only once the old
+        one is gone; Nav2 takes the new goal at once."""
+        await sink.cancel(view)
+        if view.map.link.protocol != "vda5050":
+            return
+        end = time.monotonic() + REPLACE_WAIT
+        while view.live.task_state in ("active", "paused"):
+            if time.monotonic() > end:
+                raise Refused("The robot hasn't dropped its current order yet. Try again, or cancel it first.")
+            await asyncio.sleep(0.1)
+
+    async def _goal(self, view: RobotView, sink, places: list) -> dict:
         link = view.map.link
-        if goal.point is not None:
-            found = next((p for p in link.points if p[0] == goal.point), None)
-            if found is None:
-                raise Refused(f"no saved point {goal.point!r} for this robot")
-            goal = commands.Goal(x=found[1], y=found[2], theta=found[3])
         if link.protocol == "vda5050":
-            sent = await sink.goal(view, node_id=goal.node, x=goal.x, y=goal.y)
-            return {"order_id": sent["orderId"], "nodes": [n["nodeId"] for n in sent["nodes"]]}
-        if goal.x is None:
+            sent = await sink.goal(view, stops=[(g.node, g.x, g.y, g.theta) for g in places])
+            return {"order_id": sent["orderId"], "nodes": [n["nodeId"] for n in sent["nodes"]],
+                    **({"stops": len(places)} if len(places) > 1 else {})}
+        if any(g.x is None for g in places):
             raise Refused("this robot takes a point on the map, not a graph node")
-        await sink.goal(view, goal.x, goal.y, goal.theta)
-        return {}
+        pose = to_site(view.live.pose, link.map_offset)
+        first = self._headed(places[0], (pose["x"], pose["y"]) if pose else None)
+        await sink.goal(view, first.x, first.y, first.theta)
+        if len(places) == 1:
+            return {}
+        self.routes[view.index] = Route(places[1:], len(places), (first.x, first.y))
+        return {"stops": len(places)}
+
+    @staticmethod
+    def _headed(goal: commands.Goal, start: tuple | None) -> commands.Goal:
+        """No heading asked for: end facing the way it came, as a straight run from where it starts."""
+        if goal.theta is not None or start is None or (start[0], start[1]) == (goal.x, goal.y):
+            return goal if goal.theta is not None else commands.Goal(x=goal.x, y=goal.y, theta=0.0)
+        return commands.Goal(x=goal.x, y=goal.y, theta=math.atan2(goal.y - start[1], goal.x - start[0]))
+
+    def _next_stop(self, view: RobotView) -> bool:
+        """A route's stop reached: the next goes out. True when one did."""
+        route, cmd = self.routes.get(view.index), view.live.command
+        if route is None or cmd is None or cmd.action != "GOAL":
+            return False
+        step = next_step(view)
+        if step is None or step[0] != "done":
+            if step is not None and step[0] not in COMMAND_STEPS:  # failed, cancelled, rejected: the route ends
+                self.routes.pop(view.index, None)
+            return False
+        stop = self._headed(route.left.pop(0), route.at)
+        route.at = (stop.x, stop.y)
+        reached = route.total - len(route.left) - 1
+        if not route.left:
+            del self.routes[view.index]
+        cmd.before, cmd.started, cmd.point = view.live.task_id, time.monotonic(), (stop.x, stop.y)
+        cmd.stop = (reached + 1, route.total)
+        advance(cmd, "running", None)
+        self.audit.record("command_step", ref=cmd.row, status="running", steps=cmd.steps, stop=list(cmd.stop))
+        asyncio.get_running_loop().create_task(self._send_stop(view, cmd, stop))
+        return True
+
+    async def _send_stop(self, view: RobotView, cmd, stop: commands.Goal) -> None:
+        try:
+            await self._sink(view).goal(view, stop.x, stop.y, stop.theta)
+        except RuntimeError as exc:
+            self.routes.pop(view.index, None)
+            self._goal_step(cmd, "failed", f"Next stop not sent: {exc}")
 
     async def _operator_stop(self, view: RobotView, sink) -> None:
         self.stopping.add(view.index)

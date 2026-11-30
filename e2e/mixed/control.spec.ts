@@ -120,6 +120,87 @@ test("the joystick: slow to start, live on the map, and it stops short of a rack
   await page.getByRole("button", { name: "Done driving" }).click();
 });
 
+/** Logged in over the panel's own WebSocket: send one message, then collect fleet messages until `until` says stop. */
+async function command(page: Page, message: Record<string, unknown>) {
+  return page.evaluate(async ({ password, message }) => {
+    const ws = new WebSocket(`ws://${location.host}/ws`);
+    await new Promise((r) => (ws.onopen = r));
+    const reply = new Promise<any>((done) => ws.addEventListener("message", (e) => {
+      const m = JSON.parse(e.data);
+      if (m.type === "auth") ws.send(JSON.stringify(message));
+      if ((m.type === "ack" || m.type === "error") && m.action === message.action) done(m);
+    }));
+    ws.send(JSON.stringify({ action: "LOGIN", username: "admin", password }));
+    const got = await reply;
+    ws.close();
+    return got;
+  }, { password: PASSWORD, message });
+}
+
+async function robotNow(page: Page, name: string) {
+  return page.evaluate(async (name) => {
+    const ws = new WebSocket(`ws://${location.host}/ws`);
+    const got = await new Promise<any>((done) => ws.addEventListener("message", (e) => {
+      const m = JSON.parse(e.data);
+      if (m.type === "fleet") done(m.robots.find((r: any) => r.name === name));
+    }));
+    ws.close();
+    return got;
+  }, name);
+}
+
+test("Send to… a route: stops in order, a heading at the goal, and each stop shows", async ({ page }) => {
+  test.setTimeout(240_000);
+  await page.goto("/#map");
+  await login(page);
+  await page.locator('button[data-robot="amr-01"]').click();
+  // The panel: two stops, a heading at the second.
+  await page.getByRole("button", { name: "Send to…" }).first().click();
+  const box = (await page.getByTestId("site-map").boundingBox())!;
+  await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.5);
+  await expect(page.getByTestId("send-heading-deg")).toHaveText("—"); // any, unless chosen
+  await page.getByTestId("send-add-stop").click();
+  await expect(page.getByText("Tap the next stop")).toBeVisible();
+  await page.mouse.click(box.x + box.width * 0.6, box.y + box.height * 0.5);
+  await expect(page.getByTestId("send-route")).toContainText(/1 point .* → 2 point /);
+  await expect(page.getByTestId("send-stop")).toHaveCount(2);
+  await page.getByRole("button", { name: "Turn left 45°" }).click();
+  await expect(page.getByTestId("send-heading-deg")).toHaveText(/^\d+°$/);
+  await expect(page.getByTestId("send-heading")).toHaveCount(1);
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+
+  // The bridge: open-floor stops, so the test doesn't depend on where the taps fall.
+  const sent = await command(page, { action: "GOAL", robot: "amr-01", replace: true,
+    stops: [{ x: 2, y: 2 }, { x: 8, y: 2, theta: Math.PI / 2 }] });
+  expect(sent.type, JSON.stringify(sent)).toBe("ack");
+  await expect.poll(async () => (await robotNow(page, "amr-01")).command?.stop, { timeout: 90_000, intervals: [1000] }).toEqual([2, 2]);
+  await expect(page.locator(".card__tasksum")).toContainText("stop 2 of 2");
+  await expect.poll(async () => (await robotNow(page, "amr-01")).command?.status, { timeout: 90_000, intervals: [1000] }).toBe("done");
+  const r = await robotNow(page, "amr-01");
+  expect(Math.hypot(r.pose.x - 8, r.pose.y - 2)).toBeLessThan(0.3);
+  expect(Math.abs(Math.atan2(Math.sin(r.pose.theta - Math.PI / 2), Math.cos(r.pose.theta - Math.PI / 2)))).toBeLessThan(0.1); // facing +y
+});
+
+test("a robot with a goal running: Send says Replace, and the bridge refuses a plain second goal", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto("/#map");
+  await login(page);
+  const far = await command(page, { action: "GOAL", robot: "amr-01", replace: true, x: 12, y: 6 });
+  expect(far.type, JSON.stringify(far)).toBe("ack");
+  await expect.poll(async () => (await robotNow(page, "amr-01")).task.state, { timeout: 30_000 }).toBe("active");
+  const second = await command(page, { action: "GOAL", robot: "amr-01", x: 2, y: 2 });
+  expect(second.error).toBe("This robot already has a goal. Replace it, or cancel it first.");
+  await page.locator('button[data-robot="amr-01"]').click();
+  await page.getByRole("button", { name: "Send to…" }).first().click();
+  const box = (await page.getByTestId("site-map").boundingBox())!;
+  await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.5);
+  await expect(page.getByTestId("send-replaces")).toContainText("this replaces it");
+  await expect(page.getByTestId("send-goal")).toHaveText("Replace");
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  expect((await command(page, { action: "CANCEL", robot: "amr-01" })).type).toBe("ack");
+  await expect.poll(async () => (await robotNow(page, "amr-01")).task.state, { timeout: 30_000 }).not.toBe("active");
+});
+
 test("Send to…, one tap on the map, one Send: a VDA vehicle snaps to a node, and the steps show", async ({ page }) => {
   await page.goto("/#map");
   await login(page);

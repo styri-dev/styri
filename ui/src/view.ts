@@ -284,7 +284,8 @@ export function robotView(r: RobotModel, env: RobotEnv): RobotView {
   const cv = c ? commandView(stopping ? r.stop! : c.status, c.steps, c.action === "OPERATOR_STOP") : null;
   const active = r.task.state === "active" || r.task.state === "paused";
   const prog = progressOf(r);
-  const progText = prog ? `${prog.done} of ${prog.total} nodes` : "";
+  const stopText = c?.action === "GOAL" && c.stop ? `stop ${c.stop[0]} of ${c.stop[1]}` : "";
+  const progText = [stopText, prog ? `${prog.done} of ${prog.total} nodes` : ""].filter(Boolean).join(" · ");
   let t1 = "No task", t2 = "";
   let tk: RobotView["tk"] = null;
   if (stopping) {

@@ -157,6 +157,8 @@ class AuditLog:
                 row.update(status=step["status"], steps=step["steps"])
                 if step.get("reason"):
                     row["reason"] = step["reason"]
+                if step.get("stop"):  # a route: the stop it went on to
+                    row["stop"] = step["stop"]
         return out[-limit:] if limit else out
 
     def close(self) -> None:

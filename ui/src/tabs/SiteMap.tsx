@@ -1,5 +1,5 @@
 import { type CSSProperties, type PointerEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { PanelContext, SendPlan } from "../App";
+import type { PanelContext, SendPlan, SendStop } from "../App";
 import type { GraphNode, RobotModel } from "../bridge";
 import { ModeBadge, MODE_LETTER, MODE_WORD, modeOf } from "../control/Mode";
 import { FleetFilter, NoneShown, useFiltered } from "../control/FleetFilter";
@@ -201,29 +201,50 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
   const focus = !!sel && !editing;
 
   // ---- Send to… -----------------------------------------------------------
-  const planFor = (r: RobotModel, p: { x: number; y: number }): SendPlan => {
-    const from = r.pose ?? p;
+  // A route starts where the last stop is; the first stop, where the robot is.
+  const planFor = (r: RobotModel, p: { x: number; y: number }, before?: SendPlan | null): SendPlan => {
+    const stops = before?.stops ?? [];
+    const prev = stops[stops.length - 1]?.path;
+    const last = prev ? { x: prev[prev.length - 1][0], y: prev[prev.length - 1][1] } : null;
+    const from = last ?? r.pose ?? p;
     if (r.protocol === "ros2") {
       const len = Math.hypot(p.x - from.x, p.y - from.y);
-      return { step: "confirm", dest: `point ${p.x.toFixed(1)}, ${p.y.toFixed(1)} m`, point: [p.x, p.y], path: [[from.x, from.y], [p.x, p.y]], via: `Straight path · ${len.toFixed(0)} m · planner may adjust` };
+      return { step: "confirm", stops, dest: `point ${p.x.toFixed(1)}, ${p.y.toFixed(1)} m`, point: [p.x, p.y], path: [[from.x, from.y], [p.x, p.y]], via: `Straight path · ${len.toFixed(0)} m · planner may adjust` };
     }
     const goal = nearest(nodes, p.x, p.y);
     const start = nearest(nodes, from.x, from.y);
-    if (!goal || !start) return { step: "pick" };
+    if (!goal || !start) return { step: "pick", stops };
     const ids = findRoute({ nodes, edges }, start.id, goal.id);
     const dest = nodeName(site, goal.id);
-    if (!ids) return { step: "confirm", node: goal.id, dest, path: [[from.x, from.y], [goal.x, goal.y]], via: "No route on the graph — check one-way edges" };
+    if (!ids) return { step: "confirm", stops, node: goal.id, dest, path: [[from.x, from.y], [goal.x, goal.y]], via: "No route on the graph — check one-way edges" };
     const pts: [number, number][] = [[from.x, from.y], ...ids.map((id): [number, number] => [byId.get(id)!.x, byId.get(id)!.y])];
     const len = pts.slice(1).reduce((sum, q, i) => sum + Math.hypot(q[0] - pts[i][0], q[1] - pts[i][1]), 0);
-    return { step: "confirm", node: goal.id, dest, path: pts, via: `${ids.map((id) => nodeName(site, id)).join(" → ")} · ${ids.length} nodes · ${len.toFixed(0)} m` };
+    return { step: "confirm", stops, node: goal.id, dest, path: pts, via: `${ids.map((id) => nodeName(site, id)).join(" → ")} · ${ids.length} nodes · ${len.toFixed(0)} m` };
   };
+  const stopOf = (p: SendPlan): SendStop => ({ dest: p.dest, via: p.via, node: p.node, point: p.point, path: p.path, theta: p.theta ?? null });
+  const busy = !!sel && (sel.task.state === "active" || sel.task.state === "paused");
   const doSend = () => {
     const plan = ui.send;
     if (!sel || !plan) return;
-    ctx.send(plan.node ? { action: "GOAL", robot: sel.id, node: plan.node }
-      : { action: "GOAL", robot: sel.id, x: plan.point![0], y: plan.point![1], theta: 0 });
+    const all = [...(plan.stops ?? []), stopOf(plan)];
+    const places = all.map((s) => ({ ...(s.node ? { node: s.node } : { x: s.point![0], y: s.point![1] }), ...(s.theta != null ? { theta: s.theta } : {}) }));
+    ctx.send({ action: "GOAL", robot: sel.id, ...(places.length > 1 ? { stops: places } : places[0]), ...(busy ? { replace: true } : {}) });
     ui.setSend(null);
   };
+  const addStop = () => ui.send && ui.setSend({ step: "pick", stops: [...(ui.send.stops ?? []), stopOf(ui.send)] });
+  const backStop = () => {
+    const stops = ui.send?.stops ?? [];
+    if (stops.length) ui.setSend({ ...stops[stops.length - 1], step: "confirm", stops: stops.slice(0, -1) });
+  };
+  // Heading at the stop: any, or turned in 45° steps, starting from the way it would arrive.
+  const arrive = (p: SendPlan) => {
+    const path = p.path ?? [];
+    if (path.length < 2) return 0;
+    const [a, b] = [path[path.length - 2], path[path.length - 1]];
+    return Math.round(Math.atan2(b[1] - a[1], b[0] - a[0]) / (Math.PI / 4)) * (Math.PI / 4);
+  };
+  const turn = (by: number) => ui.send && ui.setSend({ ...ui.send, theta: Math.atan2(Math.sin((ui.send.theta ?? arrive(ui.send)) + by), Math.cos((ui.send.theta ?? arrive(ui.send)) + by)) });
+  const degrees = (t: number) => `${Math.round(((t * 180) / Math.PI + 360) % 360)}°`;
 
   // ---- the graph editor ---------------------------------------------------
   const startEdit = () => {
@@ -293,7 +314,7 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
       return;
     }
     if (keyOpen) { setKeyOpen(false); return; }
-    if (ui.send && sel) ui.setSend(planFor(sel, p));
+    if (ui.send && sel) ui.setSend(planFor(sel, p, ui.send));
   };
   const stopEv = (e: PointerEvent) => e.stopPropagation();
 
@@ -390,12 +411,17 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
             </g>
           );
         })}
-        {send?.path && (
-          <g>
-            <polyline points={send.path.map(([x, y]) => `${X(x)},${Y(y)}`).join(" ")} fill="none" stroke="var(--accent)" strokeWidth={4} strokeDasharray="2 8" strokeLinecap="round" />
-            <circle cx={X(send.path[send.path.length - 1][0])} cy={Y(send.path[send.path.length - 1][1])} r={14} fill="var(--accent-bg)" stroke="var(--accent)" strokeWidth={3} />
-          </g>
-        )}
+        {send && [...(send.stops ?? []), ...(send.path ? [send] : [])].map((s, i) => {
+          const path = s.path!, [gx, gy] = path[path.length - 1];
+          return (
+            <g key={i} data-testid="send-stop">
+              <polyline points={path.map(([x, y]) => `${X(x)},${Y(y)}`).join(" ")} fill="none" stroke="var(--accent)" strokeWidth={4} strokeDasharray="2 8" strokeLinecap="round" />
+              <circle cx={X(gx)} cy={Y(gy)} r={14} fill="var(--accent-bg)" stroke="var(--accent)" strokeWidth={3} />
+              {s.theta != null && <line x1={X(gx)} y1={Y(gy)} x2={X(gx) + 26 * Math.cos(s.theta)} y2={Y(gy) - 26 * Math.sin(s.theta)} stroke="var(--accent)" strokeWidth={3} strokeLinecap="round" data-testid="send-heading" />}
+              {(send.stops?.length ?? 0) > 0 && <text x={X(gx)} y={Y(gy) + 5} textAnchor="middle" className="sitemap__stopn">{i + 1}</text>}
+            </g>
+          );
+        })}
         {nodes.map((n) => (
           <g key={n.id} data-node={n.id} data-name={n.name}>
             <circle className={`sitemap__node ${linkFrom === n.id ? "is-from" : ""}`} cx={X(n.x)} cy={Y(n.y)} r={editing ? 7 : 4.5} style={{ stroke: editing ? "var(--accent)" : undefined }} />
@@ -496,21 +522,37 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
           {picking ? (
             <>
               <div className="confirm__text">
-                <span className="confirm__kicker">SEND {sel.name.toUpperCase()}</span>
-                <span className="confirm__pick">{sel.protocol === "ros2" ? "Tap a point on the map" : "Tap a node. Taps snap to the nearest node."}</span>
+                <span className="confirm__kicker">SEND {sel.name.toUpperCase()}{send.stops?.length ? ` · STOP ${send.stops.length + 1}` : ""}</span>
+                <span className="confirm__pick">{send.stops?.length ? "Tap the next stop" : sel.protocol === "ros2" ? "Tap a point on the map" : "Tap a node. Taps snap to the nearest node."}</span>
               </div>
+              {send.stops?.length ? <button type="button" className="btn-outline" onClick={backStop}>Back</button> : null}
               <button type="button" className="btn-outline" onClick={() => ui.setSend(null)}>Cancel</button>
             </>
           ) : (
             <>
               <div className="confirm__text">
-                <span className="confirm__kicker">CONFIRM</span>
-                <span className="confirm__big">Send <span className="mono">{sel.name}</span> to {send.dest}</span>
+                <span className="confirm__kicker">CONFIRM{send.stops?.length ? ` · ${send.stops.length + 1} STOPS` : ""}</span>
+                {send.stops?.length ? (
+                  <span className="confirm__big" data-testid="send-route">
+                    <span className="mono">{sel.name}</span>: {[...send.stops, send].map((s, i) => `${i + 1} ${s.dest}`).join(" → ")}
+                  </span>
+                ) : <span className="confirm__big">Send <span className="mono">{sel.name}</span> to {send.dest}</span>}
                 <span className="mono small text-2">{send.via}</span>
+                <span className="confirm__heading">
+                  <span className="small text-2">Heading at {send.stops?.length ? "this stop" : "the goal"}</span>
+                  <span className="segment" data-testid="send-heading-control">
+                    <button type="button" className={send.theta == null ? "is-on" : ""} aria-pressed={send.theta == null} onClick={() => ui.setSend({ ...send, theta: null })}>Any</button>
+                    <button type="button" aria-label="Turn left 45°" onClick={() => turn(Math.PI / 4)}>↺</button>
+                    <span className="mono small confirm__deg" data-testid="send-heading-deg">{send.theta == null ? "—" : degrees(send.theta)}</span>
+                    <button type="button" aria-label="Turn right 45°" onClick={() => turn(-Math.PI / 4)}>↻</button>
+                  </span>
+                </span>
+                {busy && <span className="small text-1" data-testid="send-replaces">{sel.name} has a goal running: this replaces it.</span>}
               </div>
               <div className="confirm__btns">
                 <button type="button" className="btn-outline btn-outline--tall" onClick={() => ui.setSend(null)}>Cancel</button>
-                <button type="button" className="btn-send" data-testid="send-goal" onClick={doSend}>Send</button>
+                {(send.stops?.length ?? 0) < 9 && <button type="button" className="btn-outline btn-outline--tall" data-testid="send-add-stop" onClick={addStop}>+ Stop</button>}
+                <button type="button" className="btn-send" data-testid="send-goal" onClick={doSend}>{busy ? "Replace" : "Send"}</button>
               </div>
             </>
           )}

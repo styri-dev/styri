@@ -24,6 +24,12 @@
   error, a reading over its limit, or an incident from it carries a level from the bridge
   (`Activity.add(..., level=)`): a FATAL or FAULT is red ◆ Fault, a warning amber ▲. Browsers
   connecting and disconnecting are hidden unless "Show connections" is on.
+- **Richer goals.** Send to… takes up to 10 stops (+ Stop), and a heading at each, in 45°
+  steps, or Any. A ROS 2 robot goes stop by stop ("stop 2 of 3" on its card and in Activity); a
+  VDA 5050 vehicle gets one order through them all. With no heading, a ROS 2 robot ends facing
+  the way it came, not east. A robot that has a goal refuses another unless it's a replace: the
+  panel's Send turns into Replace, and the bridge cancels the old goal first. The GOAL message
+  takes `stops` and `replace`.
 - **The joystick drives like a real one.** The bridge ramps the speed up, slows down
   quickly, and stops at once when you let go. The panel offers Slow (the start), Normal and
   Full, and shows what the robot reports doing next to what the stick asks. While a robot

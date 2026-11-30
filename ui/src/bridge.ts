@@ -62,6 +62,7 @@ export interface Command {
   status: string; // sent, accepted, running, done, rejected, failed, cancelled, not_confirmed; a stop's own words for a stop
   steps: string[];
   reason: string | null;
+  stop?: [number, number] | null; // a route: the stop it's heading for, of how many
 }
 
 export type StopStatus = "sent" | "stopped" | "no_reply" | "not_confirmed" | "cant_confirm";
