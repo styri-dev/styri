@@ -1,6 +1,6 @@
 # Changelog
 
-## 3.0 (in progress on the v3 branch, not released)
+## 3.0.0-rc.1 (release candidate, from the v3 branch; v2.0 stays the default until 3.0 is final)
 
 - **Colour means a robot's status, nothing else.** Red is a fault (and an Operator stop not
   confirmed), amber a warning or a robot waiting behind another, green OK, grey offline or not known.
