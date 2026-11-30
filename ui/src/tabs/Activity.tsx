@@ -124,14 +124,14 @@ export function Activity({ ctx }: { ctx: PanelContext }) {
         )}
       </div>
       <div className="atable" data-testid="activity">
-        {!phone && <div className="arow__grid arow__grid--head"><span>TIME</span><span>USER</span><span>ROBOT</span><span>COMMAND</span><span>STATUS</span><span>REASON</span></div>}
+        {!phone && <div className="arow__grid arow__grid--head"><span>TIME</span><span>USER</span><span>ROBOT</span><span>COMMAND</span><span>STATUS</span></div>}
         {shown.map((r) => phone ? (
           <button key={r.key} type="button" className="arow arow--phone" style={shade(r)} data-kind={r.kind} onClick={() => toggle(r.key)}>
             <span className="mono xsmall text-2">{time(r)}</span>
             <span className="minw0"><span className="mono strong">{r.robot}</span> · <span className="strong">{r.what}</span></span>
             {statusOf(r)}
             <span className={`mono xsmall arow__wide ${r.user === "anonymous" ? "text-3" : ""}`}>{r.user}</span>
-            {r.note && <span className={`small arow__wide tone-${r.cmd?.tone ?? "text-2"}`}>{r.note}</span>}
+            {r.note && <span className="small arow__wide arow__note text-2" data-testid="activity-note">{r.note}</span>}
             {open[r.key] && r.cmd && <span className="arow__wide"><Chain chain={r.cmd.chain} /></span>}
           </button>
         ) : (
@@ -140,9 +140,9 @@ export function Activity({ ctx }: { ctx: PanelContext }) {
               <span className="mono small text-2">{time(r)}</span>
               <span className={`mono small ${r.user === "anonymous" ? "text-3" : ""}`}>{r.user}</span>
               <span className="mono small strong">{r.robot}</span>
-              <span className="strong">{r.what}</span>
+              <span className="minw0"><span className="strong">{r.what}</span>
+                {r.note && <span className="arow__note small text-2" data-testid="activity-note">{r.note}</span>}</span>
               {statusOf(r)}
-              <span className={`small ${r.cmd && r.cmd.ended && r.cmd.label !== "Done" ? `tone-${r.cmd.tone} strong` : "text-2"}`}>{r.note}</span>
             </button>
             {open[r.key] && r.cmd && <div className="arow__chain"><Chain chain={r.cmd.chain} /></div>}
           </div>

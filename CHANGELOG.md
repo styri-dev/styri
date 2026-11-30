@@ -24,6 +24,8 @@
   error, a reading over its limit, or an incident from it carries a level from the bridge
   (`Activity.add(..., level=)`): a FATAL or FAULT is red ◆ Fault, a warning amber ▲. Browsers
   connecting and disconnecting are hidden unless "Show connections" is on.
+- **Activity has no Reason column.** Why a command was refused or rejected, or its detail, is a
+  quieter second line under the command.
 - **Paused, and by whom.** A robot in Listen that's paused says it was paused by the system that
   controls it, not from Styri. Paused from Styri says who.
 - **Incidents tab.** Styri Core shows what the flight recorder in Styri Pilot does, and records

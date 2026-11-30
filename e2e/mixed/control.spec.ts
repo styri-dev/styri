@@ -128,6 +128,16 @@ test("a paused robot offers Resume, not Send to…, and the bridge refuses one a
     return text;
   }, PASSWORD);
   expect(refusal).toBe("This robot is paused. Press Resume first.");
+  // Activity has no Reason column: the reason is a quieter second line under the command.
+  await page.goto("/#activity");
+  await expect(page.locator(".arow__grid--head")).not.toContainText("REASON");
+  const note = page.getByTestId("activity-note").filter({ hasText: "This robot is paused. Press Resume first." }).first();
+  await expect(note).toBeVisible();
+  const row = page.locator(".arow").filter({ has: note });
+  await expect(row).toContainText("agv-08");
+  const [cmd, line] = await Promise.all([row.locator(".arow__grid .strong").last().boundingBox(), note.boundingBox()]);
+  expect(line!.y).toBeGreaterThan(cmd!.y); // under the command, not beside it
+  expect(Math.abs(line!.x - cmd!.x)).toBeLessThan(2);
 });
 
 test("the demo's map editor saves out of the box", async ({ page }) => {
