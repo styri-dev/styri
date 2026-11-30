@@ -15,6 +15,7 @@ import ipaddress
 import json
 import logging
 import os
+import time
 from dataclasses import dataclass, field
 from http import HTTPStatus
 from typing import Awaitable, Callable
@@ -26,6 +27,7 @@ from websockets.datastructures import Headers
 from websockets.http11 import Request, Response
 
 from . import __version__, model, protocol
+from .holds import Holds
 from .audit import Activity, AuditLog
 from .config import Config
 from .model import RobotView
@@ -150,6 +152,7 @@ class BridgeServer:
         self.on_fleet: list[Callable[[], None]] = []  # before each fleet message
         self.on_fleet_built: list[Callable[[dict], None]] = []  # each fleet message, once built
         self.stop_all_run: dict | None = None  # the last Stop all, while it's worth showing
+        self.holds = Holds()  # who is waiting behind whom, live
         self.background: list[Callable[[], Awaitable[None]]] = []
         self.on_shutdown: list[Callable[[], None]] = []
 
@@ -295,6 +298,7 @@ class BridgeServer:
                    "broker": self.vda.status() if self.vda is not None else None, "stop_all": self._stop_all_progress(),
                    "robots": [model.describe(r, self._snapshots[r.index], self.site.graph, settings.max_off_graph)
                               for r in self.robots if r.index in self._snapshots]}
+        self.holds.update(message["robots"], time.monotonic())
         for hook in self.on_fleet_built:
             try:
                 hook(message)

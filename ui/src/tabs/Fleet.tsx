@@ -3,9 +3,11 @@ import type { PanelContext } from "../App";
 import { Spinner } from "../control/Header";
 import { ModeBadge, MODE_WORD, modeOf } from "../control/Mode";
 import { TaskLine } from "../control/RobotCard";
+import { FleetFilter, NoneShown, useFiltered } from "../control/FleetFilter";
 import { PROTOCOL, type RobotView } from "../view";
 
-const Paused = ({ sm }: { sm?: boolean }) => <span className={`chip-paused ${sm ? "chip-paused--sm" : ""}`}>❚❚ Paused</span>;
+/** Paused, and by whom when Styri knows: a robot in Listen was paused by the system that controls it. */
+const Paused = ({ v, sm }: { v: RobotView; sm?: boolean }) => <span className={`chip-paused ${sm ? "chip-paused--sm" : ""}`} title={v.pausedText?.long} data-testid="paused">❚❚ Paused</span>;
 
 /** A verdict word longer than WARNING (UNSUPPORTED) is set smaller, so it still fits its tile. */
 const fit = (size: number, word: string) => (word.length > 7 ? Math.round((size * 7) / word.length) : size);
@@ -18,8 +20,8 @@ function BigTile({ v, one, ctx, verdictSize }: { v: RobotView; one: boolean; ctx
       data-robot={r.name} data-health={v.health} data-task={r.task.state} onClick={() => ctx.openMap(r.name)}
       onKeyDown={(e) => e.key === "Enter" && ctx.openMap(r.name)}>
       <div className="ftile__head">
-        <div className="ftile__id"><span className="ftile__name mono">{r.name}</span>{v.paused && <Paused />}</div>
-        {v.fresh && <span className={`ftile__fresh ${ctx.disc ? "tone-warn" : "text-3"}`} data-testid="fresh">{v.fresh}</span>}
+        <div className="ftile__id"><span className="ftile__name mono">{r.name}</span>{v.paused && <Paused v={v} />}</div>
+        {v.fresh && <span className={`ftile__fresh ${ctx.disc ? "text-1" : "text-3"}`} data-testid="fresh">{v.fresh}</span>}
         <div className="ftile__tags">
           <span className="badge-protocol" data-protocol={r.protocol}>{PROTOCOL[r.protocol]}</span>
           <ModeBadge r={r} />
@@ -29,6 +31,7 @@ function BigTile({ v, one, ctx, verdictSize }: { v: RobotView; one: boolean; ctx
         <div className="ftile__left">
           <span className={`ftile__verdict v-${v.key} ${v.dim ? "is-dim" : ""}`} style={{ fontSize: fit(verdictSize, v.word) }}><span className="mono">{v.glyph}</span>{v.word}</span>
           {v.hasReason && <span className={`ftile__reason ${v.unconfirmed ? "tone-fault strong" : ""}`}>{v.shownReason}</span>}
+          {v.pauseNote && <span className="xsmall text-2" data-testid="paused-note">❚❚ {v.pauseNote}</span>}
           <div className={`ftile__task ${v.dim ? "is-dim" : ""}`}>
             <span className="ftile__t1">{v.t1}</span>
             <TaskLine v={v} size="big" />
@@ -65,9 +68,9 @@ function GridTile({ v, ctx }: { v: RobotView; ctx: PanelContext }) {
       data-robot={r.name} data-health={v.health} data-task={r.task.state} onClick={() => ctx.openMap(r.name)}
       onKeyDown={(e) => e.key === "Enter" && ctx.openMap(r.name)}>
       <div className="ftile__head">
-        <div className="ftile__id"><span className="ftile__name mono">{r.name}</span>{v.paused && <Paused sm />}</div>
+        <div className="ftile__id"><span className="ftile__name mono">{r.name}</span>{v.paused && <Paused v={v} sm />}</div>
         <div className="ftile__tags">
-          {v.fresh && <span className={`ftile__fresh ${ctx.disc ? "tone-warn" : "text-3"}`} data-testid="fresh">{v.fresh}</span>}
+          {v.fresh && <span className={`ftile__fresh ${ctx.disc ? "text-1" : "text-3"}`} data-testid="fresh">{v.fresh}</span>}
           <span className="badge-protocol badge-protocol--grid" data-protocol={r.protocol}>{PROTOCOL[r.protocol]}</span>
           <ModeBadge r={r} size="grid" />
         </div>
@@ -75,6 +78,7 @@ function GridTile({ v, ctx }: { v: RobotView; ctx: PanelContext }) {
       <div className="ftile__mid">
         <span className={`ftile__verdict v-${v.key} ${v.dim ? "is-dim" : ""}`}><span className="mono">{v.glyph}</span>{v.word}</span>
         {v.hasReason && <span className={`ftile__reason ${v.unconfirmed ? "tone-fault strong" : ""}`}>{v.shownReason}</span>}
+          {v.pauseNote && <span className="xsmall text-2" data-testid="paused-note">❚❚ {v.pauseNote}</span>}
       </div>
       <div className={`ftile__foot ${v.dim ? "is-dim" : ""}`}>
         <span className={`ftile__batnum ${v.batteryLow ? "tone-warn" : ""}`} data-testid="battery">{v.battery}<span className="ftile__pct"> %</span></span>
@@ -87,8 +91,8 @@ function GridTile({ v, ctx }: { v: RobotView; ctx: PanelContext }) {
   );
 }
 
-function ListRows({ ctx }: { ctx: PanelContext }) {
-  const { robots, phone } = ctx;
+function ListRows({ ctx, robots }: { ctx: PanelContext; robots: RobotView[] }) {
+  const { phone } = ctx;
   const bg = (v: RobotView) => (v.unconfirmed || v.key === "fault" ? "var(--fault-bg)" : v.key === "warn" ? "var(--warn-bg)" : "transparent");
   return (
     <div className="flist">
@@ -98,7 +102,7 @@ function ListRows({ ctx }: { ctx: PanelContext }) {
           onClick={() => ctx.openMap(v.r.name)}>
           <span className={`mono flist__glyph v-${v.key}`}>{v.glyph}</span>
           <span className="flist__two">
-            <span className="flist__idline"><span className="mono flist__id">{v.r.name}</span><ModeBadge r={v.r} size="sm" />{v.paused && <span className="flist__paused">❚❚ Paused</span>}</span>
+            <span className="flist__idline"><span className="mono flist__id">{v.r.name}</span><ModeBadge r={v.r} size="sm" />{v.paused && <span className="flist__paused" title={v.pausedText?.long} data-testid="paused">❚❚ Paused</span>}</span>
             <span className={`flist__side ellipsis ${v.sideTone === "text-2" ? "text-2" : `v-${v.sideTone}`}`}>{v.side}</span>
           </span>
           <span className={`mono flist__bat ${v.batteryLow ? "tone-warn" : ""}`}>{v.battery} %</span>
@@ -107,7 +111,7 @@ function ListRows({ ctx }: { ctx: PanelContext }) {
         <button key={v.r.name} type="button" className="ftile flist__row" style={{ background: bg(v) }} data-robot={v.r.name} data-health={v.health} data-task={v.r.task.state}
           onClick={() => ctx.openMap(v.r.name)}>
           <span className={`mono flist__glyph v-${v.key}`}>{v.glyph}</span>
-          <span className="flist__idline"><span className="mono flist__id">{v.r.name}</span>{v.paused && <span className="flist__paused">❚❚ Paused</span>}</span>
+          <span className="flist__idline"><span className="mono flist__id">{v.r.name}</span>{v.paused && <span className="flist__paused" title={v.pausedText?.long} data-testid="paused">❚❚ Paused</span>}</span>
           <span className={`ellipsis v-${v.unconfirmed ? "fault" : v.key} ${v.hasReason ? "strong" : ""}`}>{v.listVerdict}</span>
           <span className={`mono right flist__bat ${v.dim ? "is-dim" : ""} ${v.batteryLow ? "tone-warn" : ""}`}>{v.battery} %</span>
           <span className={`flist__task ${v.dim ? "is-dim" : ""}`}>
@@ -145,7 +149,7 @@ function Wall({ ctx }: { ctx: PanelContext }) {
       {ctx.robots.map((v) => (
         <div key={v.r.name} className={`walltile tile-v-${v.key} ${v.unconfirmed ? "is-stop-failed" : ""}`}>
           <div className="walltile__head">
-            <span className="walltile__id"><span className="mono">{v.r.name}</span>{v.paused && <span className="walltile__paused">❚❚ Paused</span>}</span>
+            <span className="walltile__id"><span className="mono">{v.r.name}</span>{v.paused && <span className="walltile__paused" title={v.pausedText?.long} data-testid="paused">❚❚ Paused</span>}</span>
             {v.fresh && <span className="mono walltile__fresh">{v.fresh}</span>}
           </div>
           <span className={`walltile__verdict v-${v.key} ${v.dim ? "is-dim" : ""}`} style={v.word.length > 7 ? { fontSize: fit(80, v.word) } : undefined}><span className="mono">{v.glyph}</span>{v.word}</span>
@@ -163,10 +167,11 @@ function Wall({ ctx }: { ctx: PanelContext }) {
 }
 
 export function Fleet({ ctx }: { ctx: PanelContext }) {
-  const { robots, phone, width, wall, plugin } = ctx;
+  const { phone, width, wall, plugin } = ctx;
   const [picked, setPicked] = useState<"grid" | "list" | null>(null);
+  const robots = useFiltered(ctx);
   if (wall) return <Wall ctx={ctx} />;
-  const n = robots.length;
+  const n = ctx.robots.length;
   const mode = picked ?? (n > 9 ? "list" : "grid");
   const rows = mode === "list";
   const big = !rows && n <= 3 && !phone;
@@ -185,13 +190,15 @@ export function Fleet({ ctx }: { ctx: PanelContext }) {
           </div>
         )}
       </div>
+      {n > 1 && <FleetFilter ctx={ctx} />}
+      {robots.length === 0 && n > 0 && <NoneShown />}
       {big && (
-        <div className="fleet__big" style={{ gridTemplateColumns: `repeat(${Math.max(1, n)},minmax(0,1fr))` }}>
+        <div className="fleet__big" style={{ gridTemplateColumns: `repeat(${Math.max(1, robots.length)},minmax(0,1fr))` }}>
           {robots.map((v) => <BigTile key={v.r.name} v={v} ctx={ctx} one={n === 1} verdictSize={n >= 3 && width < 1200 ? 50 : 64} />)}
         </div>
       )}
       {!big && !rows && <div className="fleet__grid">{robots.map((v) => <GridTile key={v.r.name} v={v} ctx={ctx} />)}</div>}
-      {rows && <ListRows ctx={ctx} />}
+      {rows && <ListRows ctx={ctx} robots={robots} />}
       <CapRow ctx={ctx} />
     </div>
   );

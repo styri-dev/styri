@@ -2,6 +2,7 @@ import { type CSSProperties, type PointerEvent, useEffect, useLayoutEffect, useM
 import type { PanelContext, SendPlan } from "../App";
 import type { GraphNode, RobotModel } from "../bridge";
 import { ModeBadge, MODE_LETTER, MODE_WORD, modeOf } from "../control/Mode";
+import { FleetFilter, NoneShown, useFiltered } from "../control/FleetFilter";
 import { nodeName, PROTOCOL, type RobotView, type VerdictKey } from "../view";
 import { addEdge, addNode, findRoute, type Graph, moveNode, removeEdge, removeNode } from "./graphEdit";
 
@@ -101,14 +102,17 @@ function NoMap({ ctx }: { ctx: PanelContext }) {
 
 function FleetList({ ctx }: { ctx: PanelContext }) {
   const n = ctx.robots.length;
+  const robots = useFiltered(ctx);
   return (
     <div className="mapside" data-testid="map-fleet">
       <span className="microlabel mapside__title">FLEET · {n} ROBOT{n === 1 ? "" : "S"}</span>
-      {ctx.robots.map((v) => (
+      {n > 1 && <FleetFilter ctx={ctx} compact />}
+      {robots.length === 0 && n > 0 && <NoneShown />}
+      {robots.map((v) => (
         <button key={v.r.name} type="button" className={`mapside__row ${ctx.ui.sel === v.r.name ? "is-on" : ""}`} data-pick={v.r.name} onClick={() => ctx.ui.select(v.r.name)}>
           <span className={`mono mapside__glyph v-${v.key}`}>{v.glyph}</span>
           <span className={`flist__two ${v.dim ? "is-dim" : ""}`}>
-            <span className="flist__idline"><span className="mono flist__id">{v.r.name}</span><ModeBadge r={v.r} size="sm" />{v.paused && <span className="flist__paused">❚❚ Paused</span>}</span>
+            <span className="flist__idline"><span className="mono flist__id">{v.r.name}</span><ModeBadge r={v.r} size="sm" />{v.paused && <span className="flist__paused" title={v.pausedText?.long} data-testid="paused">❚❚ Paused</span>}</span>
             <span className={`flist__side ellipsis ${v.sideTone === "text-2" ? "text-2" : `v-${v.sideTone}`}`}>{v.side}</span>
           </span>
           <span className={`mono flist__bat ${v.dim ? "is-dim" : ""} ${v.batteryLow ? "tone-warn" : ""}`}>{v.battery} %</span>
@@ -445,7 +449,7 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
               {em.a && <button type="button" className="btn-small" onClick={stopEdit}>{em.a}</button>}
             </div>
           )}
-          {robotNotice && <span className="maphint tone-warn" data-testid="graph-error">{robotNotice}</span>}
+          {robotNotice && <span className="maphint strong" data-testid="graph-error">{robotNotice}</span>}
         </div>
       )}
 

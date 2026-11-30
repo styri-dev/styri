@@ -79,12 +79,13 @@ export function Activity({ ctx }: { ctx: PanelContext }) {
   };
   const toggle = (k: string) => setOpen({ ...open, [k]: !open[k] });
   const shade = (r: Row) => {
-    const bad = r.cmd?.tone === "fault", soft = r.cmd?.tone === "warn" || r.kind === "warning";
-    return { background: bad ? "var(--fault-bg)" : soft ? "var(--warn-bg)" : "transparent", borderTopColor: bad ? "var(--fault-line)" : soft ? "var(--warn-line)" : "var(--line)" };
+    // Colour is a robot's status only: the one red row is a stop not confirmed (the robot may still be moving).
+    const bad = r.cmd?.tone === "fault";
+    return { background: bad ? "var(--fault-bg)" : "transparent", borderTopColor: bad ? "var(--fault-line)" : "var(--line)" };
   };
   const statusOf = (r: Row) => (r.cmd
     ? <span className={`status status--sm tone-${r.cmd.tone}`}><span className="mono">{r.cmd.glyph}</span>{r.cmd.label}</span>
-    : r.kind === "warning" ? <span className="status status--sm tone-warn"><span className="mono">▲</span>Warning</span>
+    : r.kind === "warning" ? <span className="status status--sm text-1"><span className="mono">▲</span>Warning</span>
     : <span className="status status--sm text-3">—</span>);
   const time = (r: Row) => (new Date(r.ts * 1000).toDateString() === new Date(now).toDateString() ? clock(new Date(r.ts * 1000)) : eventTime(r.ts, now));
   return (
@@ -128,7 +129,7 @@ export function Activity({ ctx }: { ctx: PanelContext }) {
               <span className="mono small strong">{r.robot}</span>
               <span className="strong">{r.what}</span>
               {statusOf(r)}
-              <span className={`small ${r.cmd && r.cmd.ended && r.cmd.tone !== "ok" ? `tone-${r.cmd.tone} strong` : "text-2"}`}>{r.note}</span>
+              <span className={`small ${r.cmd && r.cmd.ended && r.cmd.label !== "Done" ? `tone-${r.cmd.tone} strong` : "text-2"}`}>{r.note}</span>
             </button>
             {open[r.key] && r.cmd && <div className="arow__chain"><Chain chain={r.cmd.chain} /></div>}
           </div>

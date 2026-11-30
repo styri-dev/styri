@@ -1,0 +1,111 @@
+import { expect, type Page, test } from "@playwright/test";
+import { clean } from "./clean";
+
+// The fleet list on Fleet and Map: All / Control / Listen with counts, attention first, search. And the
+// control note, which collapses to one line after "Got it", on every page.
+const PASSWORD = process.env.STYRI_ADMIN_PASSWORD ?? "styri-demo";
+
+test.beforeEach(clean);
+test.setTimeout(90_000);
+
+async function login(page: Page) {
+  await page.getByTestId("log-in").click();
+  await page.getByLabel("Username").fill("admin");
+  await page.getByLabel("Password").fill(PASSWORD);
+  await page.getByRole("button", { name: "Log in", exact: true }).last().click();
+  await expect(page.getByTestId("user-menu")).toBeVisible();
+}
+
+/** As admin, over the panel's own WebSocket: one robot into listen or control. */
+async function setMode(page: Page, robot: string, mode: "listen" | "control") {
+  const reply = await page.evaluate(async ({ robot, mode, password }) => {
+    const ws = new WebSocket(`ws://${location.host}/ws`);
+    await new Promise((r) => (ws.onopen = r));
+    const got = new Promise<any>((done) => ws.addEventListener("message", (e) => {
+      const m = JSON.parse(e.data);
+      if (m.type === "auth") ws.send(JSON.stringify({ action: "SET_MODE", robot, mode }));
+      if ((m.type === "ack" && m.action === "SET_MODE") || m.type === "error") done(m);
+    }));
+    ws.send(JSON.stringify({ action: "LOGIN", username: "admin", password }));
+    const m = await got;
+    ws.close();
+    return m;
+  }, { robot, mode, password: PASSWORD });
+  expect(reply.type).toBe("ack");
+}
+
+test("the filter: counts by mode, only that mode's robots, search, and the same filter on the Map", async ({ page }) => {
+  await page.goto("/#fleet");
+  await login(page);
+  await setMode(page, "agv-08", "listen");
+  try {
+    const filter = page.getByTestId("fleet-filter");
+    await expect(filter.getByTestId("filter-count-all")).toHaveText("3");
+    await expect(filter.getByTestId("filter-count-control")).toHaveText("2");
+    await expect(filter.getByTestId("filter-count-listen")).toHaveText("1");
+    await expect(filter.getByTestId("filter-note")).toContainText("listed first");
+
+    await filter.locator('[data-filter="listen"]').click();
+    await expect(page.locator(".ftile[data-robot]")).toHaveCount(1);
+    await expect(page.locator('.ftile[data-robot="agv-08"]')).toBeVisible();
+    await expect(filter.getByTestId("filter-note")).toContainText("1 of 3 shown");
+
+    // The Map's fleet column has the same filter, and keeps what was picked.
+    await page.goto("/#map");
+    const side = page.getByTestId("map-fleet");
+    await expect(side.locator('[data-filter="listen"]')).toHaveAttribute("aria-pressed", "true");
+    await expect(side.getByTestId("filter-count-control")).toHaveText("2");
+    await expect(side.locator("[data-pick]")).toHaveCount(1);
+    await side.locator('[data-filter="all"]').click();
+    await expect(side.locator("[data-pick]")).toHaveCount(3);
+
+    // Search, by name or vendor.
+    await side.getByLabel("Search robots").fill("acme");
+    await expect(side.locator("[data-pick]")).toHaveCount(2); // agv-07 and agv-08
+    await side.getByLabel("Search robots").fill("amr");
+    await expect(side.locator("[data-pick]")).toHaveText([/amr-01/]);
+    await side.getByLabel("Search robots").fill("nothing-like-this");
+    await expect(side.getByTestId("filter-none")).toBeVisible();
+    await side.getByTestId("filter-none").getByRole("button", { name: "Show all" }).click();
+    await expect(side.locator("[data-pick]")).toHaveCount(3);
+  } finally {
+    await setMode(page, "agv-08", "control");
+  }
+});
+
+test("the control note says each robot's mode decides, and after Got it it's one line on every page", async ({ page }) => {
+  await page.goto("/#fleet");
+  await page.evaluate(() => localStorage.removeItem("styri.controlNote"));
+  await page.reload();
+  const note = page.getByTestId("control-note");
+  await expect(note).toContainText("Control is allowed on this panel · 3 in Control, 0 in Listen");
+  await expect(note).toContainText("Each robot's own mode decides.");
+  await note.getByRole("button", { name: "Got it" }).click();
+  await expect(note).toHaveCount(0);
+  for (const view of ["fleet", "map", "activity", "topics"]) {
+    await page.goto(`/#${view}`);
+    await expect(page.getByTestId("control-line")).toHaveText(/^Control allowed · 3 Control · 0 Listen/);
+  }
+  await page.getByTestId("control-line-info").click();
+  await expect(page.getByTestId("control-line-more")).toContainText("Listen: another system gives its orders, and Styri sends it nothing.");
+  await page.reload(); // remembered in this browser
+  await expect(page.getByTestId("control-line")).toBeVisible();
+  await expect(page.getByTestId("control-note")).toHaveCount(0);
+});
+
+test("Pause from Styri says who paused it", async ({ page }) => {
+  await page.goto("/#fleet");
+  await login(page);
+  await page.locator('.ftile[data-robot="agv-07"]').click();
+  const drawer = page.getByTestId("control-drawer");
+  await drawer.getByRole("button", { name: "Send to…" }).first().click();
+  const box = (await page.getByTestId("site-map").boundingBox())!;
+  await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.3);
+  await page.getByTestId("send-goal").click();
+  await drawer.getByRole("button", { name: "Pause", exact: true }).click();
+  await page.goto("/#fleet");
+  const chip = page.locator('.ftile[data-robot="agv-07"]').getByTestId("paused");
+  await expect(chip).toHaveText("❚❚ Paused");
+  await expect(chip).toHaveAttribute("title", "Paused by admin, from Styri");
+  await expect(page.locator('.ftile[data-robot="agv-07"]').getByTestId("paused-note")).toHaveCount(0); // that's for a robot in Listen
+});

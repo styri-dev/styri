@@ -105,6 +105,7 @@ export interface RobotModel {
   driving: boolean | null;
   paused: boolean;
   paused_by: string | null;
+  waiting_behind?: string | null; // live: has a task, stands still, and another robot that was moving has stopped
   driver: string | null; // who's holding the joystick
   off_graph: number | null; // metres from the route
   mode: string | null; // VDA 5050 operatingMode

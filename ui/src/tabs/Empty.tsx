@@ -4,9 +4,9 @@ import { copyText, panelHost } from "../format";
 
 type Mark = "pass" | "warn" | "fail";
 const MARK: Record<Mark, { g: string; w: string; tone: string }> = {
-  pass: { g: "●", w: "Pass", tone: "ok" },
-  warn: { g: "▲", w: "Check", tone: "warn" },
-  fail: { g: "◆", w: "Fail", tone: "fault" },
+  pass: { g: "✓", w: "Pass", tone: "text-1" },
+  warn: { g: "▲", w: "Check", tone: "text-1" },
+  fail: { g: "◆", w: "Fail", tone: "text-1" },
 };
 
 function Check({ mark, label, detail }: { mark: Mark; label: string; detail: string }) {

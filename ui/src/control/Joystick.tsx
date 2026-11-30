@@ -103,7 +103,7 @@ export function Joystick({ robot, send, phone }: { robot: RobotModel; send: Pane
         <div className="joy__v" /><div className="joy__h" /><div className="joy__ring" />
         <span className="joy__fwd">FWD</span>
         <div className="joy__knob" style={{ left: `${50 - (held?.[1] ?? 0) * 35}%`, top: `${50 - (held?.[0] ?? 0) * 35}%` }} />
-        <span className={`joy__hint ${held ? "tone-link" : released ? "tone-warn" : "tone-text-2"}`} data-testid="joy-hint">{hint}</span>
+        <span className={`joy__hint ${held || released ? "text-1" : "text-2"}`} data-testid="joy-hint">{hint}</span>
       </div>
       <div className="drive__read">
         <div className="drive__num">

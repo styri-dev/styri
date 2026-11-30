@@ -26,7 +26,8 @@ function actionsFor(v: RobotView, ctx: PanelContext, where: "map" | "detail") {
   if (!access.control || disc) { /* the stop block says it all */ }
   else if (modeOf(r) === "listen") {
     // Another system gives this robot its orders: Styri's controls are there, but off. The bridge refuses them too.
-    off = true; main = "send"; sec = [r.paused ? "resume" : "pause", ...(ros ? ["drive" as const] : [])]; line = LISTEN_NOTE;
+    off = true; main = "send"; sec = [r.paused ? "resume" : "pause", ...(ros ? ["drive" as const] : [])];
+    line = r.paused ? "Paused by the system that controls it, not from Styri. Styri sends this robot nothing." : LISTEN_NOTE;
   }
   else if (blocked) { /* the stop block says it all */ }
   else if (stopOnly(r)) line = "No speed feedback configured: this robot only has Operator stop.";
@@ -36,6 +37,7 @@ function actionsFor(v: RobotView, ctx: PanelContext, where: "map" | "detail") {
   else if (v.key === "offline") { sec = ["details"]; line = `${v.reason.split(". ")[0]}. Stop is still available.`; }
   else if (v.driven) { sec = ["details"]; line = `Being driven by ${r.driver}`; }
   else if (r.unsupported) { sec = ["details"]; line = `Unsupported: ${r.unsupported}. Only Operator stop is available.`; }
+  else if (v.held) { main = "details"; if (hasTask && c.can_cancel) sec = ["cancel"]; line = `Waiting behind ${v.held}: it stopped. Look at ${v.held} first.`; }
   else if (v.key === "fault") { main = "details"; if (hasTask && c.can_cancel) sec = ["cancel"]; line = "Next: check the robot and reset it from its own panel"; }
   else if (r.off_graph != null) {
     main = "details";
@@ -77,7 +79,7 @@ export function TaskPanel({ ctx, v }: { ctx: PanelContext; v: RobotView }) {
       {active && prog && (
         <div className="task__segs">
           {Array.from({ length: prog.total }, (_, i) => (
-            <span key={i} style={{ background: i < prog.done ? (r.paused ? "var(--text-3)" : "var(--accent)") : "var(--surface-3)" }} />
+            <span key={i} style={{ background: i < prog.done ? (r.paused ? "var(--text-3)" : "var(--text-2)") : "var(--surface-3)" }} />
           ))}
         </div>
       )}
@@ -138,7 +140,7 @@ export function RobotCard({ ctx, v, where, ref }: { ctx: PanelContext; v: RobotV
   const stopSub = disc ? "Panel disconnected" : st === "sent" ? `Waiting for ${r.name}`
     : st === "stopped" ? `Stopped at ${stoppedAt}${r.paused ? " · robot is paused" : ""}`
     : v.unconfirmed ? "Tap to retry" : st === "cant_confirm" ? "Stop sent · can't confirm: no speed feedback configured" : "";
-  const stopTone = st === "stopped" ? "ok" : v.unconfirmed ? "fault" : "text-2";
+  const stopTone = st === "stopped" ? "text-1" : v.unconfirmed ? "fault" : "text-2";
   const swipe = useRef<number | null>(null);
   const showReason = where === "map" && !collapsed && !drive && (v.key !== "ok" || r.off_graph != null) && !!v.reason;
   const showTask = where === "map" && !collapsed && !drive && !(v.unconfirmed && !r.task.route.length && v.t1 === "Operator stop");
@@ -165,7 +167,7 @@ export function RobotCard({ ctx, v, where, ref }: { ctx: PanelContext; v: RobotV
               <div className="card__title">
                 <span className="card__name mono">{r.name}</span>
                 <span className={`card__verdict v-${v.key}`} data-health={v.health} data-testid="card-verdict"><span className="mono">{v.glyph}</span>{v.word}</span>
-                {v.paused && <span className="chip-paused chip-paused--sm">❚❚ Paused</span>}
+                {v.paused && <span className="chip-paused chip-paused--sm" title={v.pausedText?.long} data-testid="paused">❚❚ Paused</span>}
                 {drive && <span className="chip-driving">Driving</span>}
               </div>
               {!drive && <button type="button" className="btn-ghost" onClick={() => ctx.openRobot(r.name)}>Details</button>}
@@ -176,7 +178,7 @@ export function RobotCard({ ctx, v, where, ref }: { ctx: PanelContext; v: RobotV
                 <span className="badge-protocol badge-protocol--sm" data-protocol={r.protocol}>{PROTOCOL[r.protocol]}</span>
                 <ModeBadge r={r} size="sm" />
                 <span className="card__vendor">{[r.vendor, r.model].filter(Boolean).join(" · ")}</span>
-                {v.fresh && <span className={`card__fresh ${disc ? "tone-warn" : "text-3"}`}>{v.fresh}</span>}
+                {v.fresh && <span className={`card__fresh ${disc ? "text-1" : "text-3"}`}>{v.fresh}</span>}
               </div>
             )}
           </div>
@@ -202,7 +204,7 @@ export function RobotCard({ ctx, v, where, ref }: { ctx: PanelContext; v: RobotV
         )}
         {!drive && main && <button type="button" className="btn-main" disabled={off} onClick={() => act(main)}>{LABEL[main]}</button>}
         {!drive && shownLine && !(collapsed && !main) && (
-          <span className={`card__line ${notice && !quiet ? "tone-warn" : "text-2"}`} data-testid={notice ? "notice" : "card-line"}>{shownLine}</span>
+          <span className={`card__line ${notice && !quiet ? "text-1 strong" : "text-2"}`} data-testid={notice ? "notice" : "card-line"}>{shownLine}</span>
         )}
         {!drive && !collapsed && secondary.length > 0 && (
           <div className="card__sec" style={{ gridTemplateColumns: `repeat(${secondary.length},minmax(0,1fr))` }}>

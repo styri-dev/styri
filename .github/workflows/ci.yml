@@ -49,6 +49,7 @@ jobs:
           cache-dependency-path: bridge/setup.py
       - run: pip install -e 'bridge[test]'
       - run: python3 ci/check_wording.py .
+      - run: python3 ci/check_colours.py  # colour is a robot's status only
       - run: pytest bridge
       - run: pytest sim/tests
         env:

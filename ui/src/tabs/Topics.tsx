@@ -5,7 +5,7 @@ import { ageText } from "../format";
 
 function flag(row: TopicRow, disc: boolean, drives: boolean): { text: string; tone: string } {
   if (!row.supported) return { text: "not readable", tone: "text-3" };
-  if (drives && row.name.endsWith("cmd_vel")) return { text: "Styri", tone: "link" };
+  if (drives && row.name.endsWith("cmd_vel")) return { text: "Styri", tone: "text-1" };
   if (disc) return { text: "", tone: "text-3" };
   if (row.stale && row.age != null) return { text: `STALE · ${ageText(row.age)}`, tone: "text-3" };
   return { text: "", tone: "text-3" };

@@ -44,9 +44,8 @@ function History({ ctx, r }: { ctx: PanelContext; r: RobotModel }) {
       {rows.length === 0 && <p className="panel__none">No commands for this robot yet.</p>}
       {rows.map((a) => {
         const { verb, cmd, note } = auditView(a, site);
-        const bad = a.status === "failed" ? "var(--fault-bg)" : a.status === "refused" || a.status === "rejected" ? "var(--warn-bg)" : "transparent";
         return (
-          <button key={a.id} type="button" className="hist" style={{ background: bad }} aria-expanded={!!open[a.id]} onClick={() => setOpen({ ...open, [a.id]: !open[a.id] })}>
+          <button key={a.id} type="button" className="hist" aria-expanded={!!open[a.id]} onClick={() => setOpen({ ...open, [a.id]: !open[a.id] })}>
             <span className="mono small text-3">{new Date(a.time).toTimeString().slice(0, 8)}</span>
             <span className="minw0"><span className="strong">{verb}</span> <span className="mono xsmall text-3">{a.user}</span></span>
             <span className={`status status--sm tone-${cmd?.tone ?? "text-3"}`}><span className="mono">{cmd?.glyph}</span>{cmd?.label ?? "Event"}</span>
@@ -107,7 +106,7 @@ function MappingBanner({ rows }: { rows: MappingRow[] }) {
   return (
     <section className="mapbanner" role="status" data-testid="mapping-banner">
       <div className="mapbanner__head">
-        <span className="tone-warn mono" aria-hidden="true">▲</span>
+        <span className="strong mono" aria-hidden="true">▲</span>
         <span className="strong">{bad.length === 1 ? "One mapped value isn't coming through" : `${bad.length} mapped values aren't coming through`}</span>
         <a href="#configuration" className="linksm">Configuration</a>
       </div>
@@ -184,13 +183,13 @@ export function RobotPage({ ctx, name, back }: { ctx: PanelContext; name: string
           <span className="detail__name mono">{r.name}</span>
           <span className="badge-protocol" data-protocol={r.protocol}>{PROTOCOL[r.protocol]}</span>
           <ModeBadge r={r} />
-          {v.paused && <span className="chip-paused chip-paused--detail">❚❚ Paused</span>}
+          {v.paused && <span className="chip-paused chip-paused--detail" title={v.pausedText?.long} data-testid="paused">❚❚ {v.pausedText?.short}</span>}
           <span className="small text-3">{[r.vendor, r.model].filter(Boolean).join(" · ")}</span>
         </div>
         <div className={`verdict tile-v-${v.key} ${v.unconfirmed ? "is-stop-failed" : ""}`} data-testid="verdict" data-health={v.health} aria-live="polite">
           <span className={`verdict__word v-${v.key}`}><span className="mono">{v.glyph}</span>{v.word}</span>
           {reason && <span className="verdict__reason">{reason}</span>}
-          {v.fresh && <span className={`mono small ${ctx.disc ? "tone-warn" : "text-3"}`}>{v.fresh}</span>}
+          {v.fresh && <span className={`mono small ${ctx.disc ? "text-1" : "text-3"}`}>{v.fresh}</span>}
         </div>
         {access.auth && <ModePanel ctx={ctx} r={r} />}
         {ctx.plugin.robotTools?.(ctx, r)}

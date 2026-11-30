@@ -3,9 +3,12 @@ import { logout, type PanelContext } from "../App";
 import type { StopStatus } from "../bridge";
 import { clock, panelHost } from "../format";
 import { HARDWARE_STOP, ROLE_LABEL } from "../view";
+import { modeOf } from "./Mode";
 
 const HOLD_MS = 1000;
 const NOTE_KEY = "styri.controlNote";
+/** Control on the panel only allows it: each robot's own mode decides. */
+export const CONTROL_NOTE = "Each robot's own mode decides. Control: operators and admins command it from here. Listen: another system gives its orders, and Styri sends it nothing. Operator stop is a software stop, not a safety function.";
 
 export function Logo() {
   return (
@@ -123,13 +126,16 @@ function summary(ctx: PanelContext) {
   const { robots, phone } = ctx;
   const n = ctx.noRobots ? 0 : robots.length;
   const count = (k: string[]) => (ctx.noRobots ? [] : robots).filter((v) => k.includes(v.key)).length;
-  const f = count(["fault"]), w = count(["warn"]), s = count(["stale", "offline"]), wait = count(["waiting"]);
+  const shown = ctx.noRobots ? [] : robots;
+  const held = shown.filter((v) => v.held).length;
+  const f = count(["fault"]), w = count(["warn"]) - held, s = count(["stale", "offline"]), wait = count(["waiting"]);
   const out = [{ t: `${n} robot${n === 1 ? "" : "s"}`, ts: `${n} robot${n === 1 ? "" : "s"}`, g: "", tone: "text-1" }];
   if (f) out.push({ t: `${f} fault`, ts: `${f} fault`, g: "◆", tone: "fault" });
   if (w) out.push({ t: `${w} warning${w > 1 ? "s" : ""}`, ts: `${w} warn`, g: "▲", tone: "warn" });
+  if (held) out.push({ t: `${held} waiting behind another`, ts: `${held} waiting`, g: "▲", tone: "warn" });
   if (s) out.push({ t: `${s} stale`, ts: `${s} stale`, g: "◌", tone: "text-3" });
-  if (wait) out.push({ t: `${wait} waiting`, ts: `${wait} waiting`, g: "◌", tone: "text-3" });
-  if (!f && !w && !s && !wait && n && !phone) out.push({ t: "all OK", ts: "all OK", g: "●", tone: "ok" });
+  if (wait) out.push({ t: `${wait} no data yet`, ts: `${wait} no data`, g: "◌", tone: "text-3" });
+  if (!f && !w && !held && !s && !wait && n && !phone) out.push({ t: "all OK", ts: "all OK", g: "●", tone: "ok" });
   return out;
 }
 
@@ -186,7 +192,7 @@ export function Header({ ctx, bare, hideStrip }: { ctx: PanelContext; bare?: boo
 }
 
 function Banner({ tone, glyph, title, body, action, onAction, testid }: {
-  tone: "fault" | "warn" | "info" | "ok"; glyph: string; title: string; body: string; action?: string; onAction?: () => void; testid?: string;
+  tone: "info"; glyph: string; title: string; body: string; action?: string; onAction?: () => void; testid?: string;
 }) {
   return (
     <div className={`banner banner--${tone}`} role="status" data-testid={testid}>
@@ -198,7 +204,9 @@ function Banner({ tone, glyph, title, body, action, onAction, testid }: {
 }
 
 export function Banners({ ctx }: { ctx: PanelContext }) {
-  const { state, disc, now, access } = ctx;
+  const { state, disc, now, access, robots } = ctx;
+  const ctl = robots.filter((v) => modeOf(v.r) === "control").length;
+  const [more, setMore] = useState(false);
   const [noted, setNoted] = useState(() => {
     try { return !!localStorage.getItem(NOTE_KEY); } catch { return false; }
   });
@@ -208,11 +216,11 @@ export function Banners({ ctx }: { ctx: PanelContext }) {
   return (
     <>
       {disc && seenOnce && (
-        <Banner testid="reconnecting" tone="fault" glyph="◆" title={`Reconnecting… attempt ${Math.max(1, state.attempts)}`}
+        <Banner testid="reconnecting" tone="info" glyph="▲" title={`Reconnecting… attempt ${Math.max(1, state.attempts)}`}
           body={`Panel disconnected: stop robots with their own controls. Values below are frozen at ${clock(new Date(state.frozenAt ?? now))}.`} />
       )}
       {state.broker && !state.broker.connected && !disc && (
-        <Banner testid="broker" tone="warn" glyph="▲" title="Broker unreachable"
+        <Banner testid="broker" tone="info" glyph="▲" title="Broker unreachable"
           body={`${state.broker.url} is not answering. VDA 5050 robots show as offline. ROS 2 robots are unaffected.`} />
       )}
       {ends && access.loggedIn && left > 0 && (
@@ -220,13 +228,22 @@ export function Banners({ ctx }: { ctx: PanelContext }) {
           body={`You will be logged out at ${clock(new Date(ends)).slice(0, 5)}. If you are driving, the session waits until you let go.`}
           action="Stay logged in" onAction={() => ctx.send({ action: "SESSION_KEEP" })} />
       )}
-      {access.control && !noted && !disc && (
-        <Banner testid="control-note" tone="info" glyph="i" title="Robot control is on"
-          body="Operators and admins can send, pause and drive robots. Viewers can watch. Operator stop works for anyone looking at the panel — it is a software stop, not a safety function."
+      {access.control && !disc && !noted && (
+        <Banner testid="control-note" tone="info" glyph="i" title={robots.length ? `Control is allowed on this panel · ${ctl} in Control, ${robots.length - ctl} in Listen` : "Control is allowed on this panel"}
+          body={CONTROL_NOTE}
           action="Got it" onAction={() => {
             setNoted(true);
+            setMore(false);
             try { localStorage.setItem(NOTE_KEY, "1"); } catch { /* private window */ }
           }} />
+      )}
+      {access.control && !disc && noted && (
+        <div className="cline" data-testid="control-line">
+          <span className="cline__text">Control allowed{robots.length > 0 && <> · {ctl} Control · {robots.length - ctl} Listen</>}</span>
+          <button type="button" className="cline__info" aria-expanded={more} aria-label="What this means" title="What this means"
+            data-testid="control-line-info" onClick={() => setMore(!more)}>i</button>
+          {more && <span className="cline__more small" data-testid="control-line-more">{CONTROL_NOTE}</span>}
+        </div>
       )}
     </>
   );
@@ -234,7 +251,7 @@ export function Banners({ ctx }: { ctx: PanelContext }) {
 
 const CHIP: Record<StopStatus, { g: string; l: string; tone: string }> = {
   sent: { g: "", l: "Stop sent…", tone: "text-1" },
-  stopped: { g: "■ ", l: "Stopped", tone: "ok" },
+  stopped: { g: "■ ", l: "Stopped", tone: "text-1" },
   no_reply: { g: "◆ ", l: "NOT confirmed", tone: "fault" },
   not_confirmed: { g: "◆ ", l: "NOT confirmed", tone: "fault" },
   cant_confirm: { g: "", l: "Sent · can't confirm", tone: "text-2" },

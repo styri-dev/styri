@@ -2,6 +2,26 @@
 
 ## 3.0 (in progress on the v3 branch, not released)
 
+- **Colour means a robot's status, nothing else.** Red is a fault (and an Operator stop not
+  confirmed), amber a warning or a robot waiting behind another, green OK, grey offline or not known.
+  Everything else is neutral, with a glyph: command outcomes in Activity and on a robot's page,
+  progress bars, the Control badge, map messages, the broker and connection banners, form errors,
+  confirmations, configuration checks. The brand blue is for what you can press; Stop all and
+  Operator stop keep their own red. `ci/check_colours.py` fails on a status colour anywhere else.
+- **Waiting behind another robot, live.** A robot with a task that stands still for 3 s while another
+  robot, which was moving, has stopped (a fault, an error, an Operator stop, a pause, or no data)
+  shows amber on Fleet and Map: WAITING, "Waiting behind agv-102". Its own verdict doesn't change.
+  The fleet message carries `waiting_behind`. Styri doesn't manage traffic: this is what it sees.
+- **NO DATA YET, not WAITING,** for a robot Styri hasn't heard from since it started, so WAITING
+  means waiting behind another robot.
+- **The fleet list on Fleet and Map: All, Control and Listen, with counts, and a search** by name
+  or vendor. Faults and warnings stay first; a line says how many need attention. The choice stays
+  as you move between the two pages.
+- **The control note says what control means:** "Control is allowed on this panel · 2 in Control,
+  2 in Listen", and that each robot's own mode decides. After "Got it" it's one short line on every
+  page, with an ⓘ for the full text.
+- **Paused, and by whom.** A robot in Listen that's paused says it was paused by the system that
+  controls it, not from Styri. Paused from Styri says who.
 - **Incidents tab.** Styri Core shows what the flight recorder in Styri Pilot does, and records
   nothing. For editions built on Core: hooks for each robot message (`Monitor.on_raw`) and each
   fleet update (`on_fleet_built`), who is logged in (`who`, `http_who`), and panel slots for the
@@ -22,8 +42,8 @@
 - **Refused commands no longer flood the audit log.** Every attempt is kept for 24 hours;
   each minute also leaves one line per robot and command, with a count, kept for good. Activity
   shows those lines, and "Show every attempt" shows each one. `/audit.jsonl?every=1` exports them.
-- **WAITING, not OK, until a robot's first message** (also in v2.0.3). After Styri starts or
-  restarts, a robot it hasn't heard from yet shows WAITING, "Waiting for first message", greyed,
+- **WAITING, not OK, until a robot's first message** (also in v2.0.3; NO DATA YET from 3.0, above).
+  After Styri starts or restarts, a robot it hasn't heard from yet shows WAITING, "Waiting for first message", greyed,
   and takes no goals or driving until it reports. For a VDA 5050 vehicle that's its first state,
   not the retained connection message.
 - **Incidents tab: diagnostics.** The locked tab also says what Styri Pilot's diagnostics do: the
