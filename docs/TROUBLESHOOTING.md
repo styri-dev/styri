@@ -50,6 +50,39 @@ The robot page's banner and the Configuration page (in the menu) say which mappi
 - **Firewall.** DDS uses UDP 7400 and up (by domain). Allow UDP between the
   robot and the machine running Styri.
 
+## A ROS 2 robot on another machine
+
+A VDA 5050 vehicle only needs to reach the MQTT broker, over TCP, so it works
+across any network. A ROS 2 robot finds Styri by DDS discovery, which is UDP
+multicast on the local network. Before a site with ROS 2 robots, check each of
+these between the robot and the machine running Styri:
+
+1. **One local network.** Multicast doesn't cross a router, and usually not a
+   VLAN boundary or a VPN either. The robot and Styri should be on one subnet.
+   Docker on macOS or Windows, and two VMs on one computer, each sit behind
+   their own private network, so they count as different networks: this is why
+   a ROS 2 robot in one Colima VM shows NO DATA YET on a Styri in another.
+2. **Host networking, on Linux.** `--network host` in place of `-p 8080:8080`,
+   so Styri's DDS is on the machine's own network.
+3. **The same `ROS_DOMAIN_ID`** on both (default 0).
+4. **The robot's discovery range.** If the robot has `ROS_LOCALHOST_ONLY=1`
+   (Humble) or `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST` or `OFF` (Jazzy),
+   nothing leaves it. It needs the default (`SUBNET` on Jazzy, or
+   `ROS_LOCALHOST_ONLY` unset).
+5. **UDP open both ways.** For domain *d*: UDP 7400 + 250 × *d* up to
+   7649 + 250 × *d* (domain 0: 7400 to 7649), and multicast 239.255.0.1.
+6. **Multicast delivered.** Test it between the two machines with the ROS 2
+   tools: `ros2 multicast receive` on one and `ros2 multicast send` on the
+   other. If nothing arrives, the network drops multicast (common on Wi-Fi and
+   guest networks).
+
+**When multicast can't work** (different subnets, or a network that drops it),
+ROS 2 can find peers by unicast instead: `ROS_STATIC_PEERS` with the robot's
+address (Jazzy), a Fast DDS discovery server (`ROS_DISCOVERY_SERVER`), or
+Cyclone DDS peers in `CYCLONEDDS_URI`. Each is set on both sides, Styri's with
+`docker run -e …`. These are standard ROS 2 settings, but none is tested with
+Styri yet: try it on the site's network before the day.
+
 ## Battery voltage
 
 **The voltage dropped but Styri still says OK.** That's the default: Styri
