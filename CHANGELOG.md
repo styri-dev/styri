@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.0.4
+
+- **Two Styris on one MQTT broker no longer knock each other off.** Styri's MQTT client ID was
+  `styri-<process id>`, which is always `styri-1` in a container, so two Styris on one broker (two
+  panels, or a V2 panel beside a 3.0 one) took over each other's session every few seconds for as
+  long as both ran. Each start now makes its own ID (`styri-` and 16 random hex digits), kept across
+  reconnects. A broker that only allows listed client IDs gets a fixed one with
+  `vda.broker.client_id`; give each Styri on that broker its own.
+
 ## v2.0.3
 
 - **A robot Styri hasn't heard from yet says WAITING, not OK.** Until a robot's first message after

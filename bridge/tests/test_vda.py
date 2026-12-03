@@ -673,3 +673,57 @@ def verdict(view):
     snap = view.monitor.evaluate()
     overlay_health(view, snap)
     return model_describe(view, snap)["verdict"]
+
+
+def test_two_styris_on_one_broker_each_have_their_own_client_id(monkeypatch):
+    # Found in the 3.0.0-rc.2 install test: the ID was "styri-<pid>", and in a container the pid is always 1. Two Styris
+    # on one broker (a V2 beside a 3.0, two panels) took over each other's session every few seconds, for good.
+    import aiomqtt
+    from styri_bridge.vda import client as module
+
+    ids = []
+
+    class Messages:
+        def __aiter__(self):
+            return self
+
+        async def __anext__(self):
+            if len(ids) < 2:
+                raise aiomqtt.MqttError("Disconnected during message iteration")
+            raise asyncio.CancelledError
+
+    class FakeClient:
+        def __init__(self, identifier=None, **kwargs):
+            ids.append(identifier)
+            self.messages = Messages()
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def subscribe(self, topic):
+            pass
+
+    monkeypatch.setattr(module.aiomqtt, "Client", FakeClient)
+    monkeypatch.setattr(module, "RECONNECT_AFTER", 0)
+    monkeypatch.setattr(module.os, "getpid", lambda: 1)
+    a, _ = client()
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(a.run())
+    assert ids[0] == ids[1] == a.client_id                   # the same ID across a reconnect
+    b, _ = client()
+    assert b.client_id != a.client_id                        # another Styri, even with the same pid
+    for cid in (a.client_id, b.client_id):                   # what any MQTT broker accepts
+        assert cid.startswith("styri-") and len(cid) <= 23 and cid.replace("-", "").isalnum()
+
+
+def test_a_site_can_set_the_client_id_its_broker_allows():
+    problems = []
+    s = mapping._settings({"vda": {"broker": {"url": "mqtt://broker.site:1883", "client_id": "styri-line2"}}}, {}, problems)
+    assert not problems and s.broker.client_id == "styri-line2"
+    view = RobotView(0, "agv", "0", Monitor(Log(), mapping.RobotMap("agv", link=mapping.Link(protocol="vda5050"))))
+    assert VdaClient([view], s, Log()).client_id == "styri-line2"
+    mapping._settings({"vda": {"broker": {"url": "mqtt://b:1883", "client_id": "has spaces and is far too long"}}}, {}, problems)
+    assert problems == ["vda.broker.client_id: 1 to 23 letters, digits, - or _ (what every MQTT broker accepts)"]

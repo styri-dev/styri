@@ -13,7 +13,7 @@ as an overlay ([below](#your-own-message-types)).
 Mount it at `/etc/styri/styri.yaml`:
 
 ```bash
-docker run --rm --network host -v "$PWD/styri.yaml:/etc/styri/styri.yaml:ro" -v styri-data:/var/lib/styri ghcr.io/styri-dev/styri-core:v2.0.3
+docker run --rm --network host -v "$PWD/styri.yaml:/etc/styri/styri.yaml:ro" -v styri-data:/var/lib/styri ghcr.io/styri-dev/styri-core:v2.0.4
 ```
 
 or put it anywhere and point `STYRI_CONFIG` at it. Without a file, the
@@ -33,7 +33,7 @@ Five presets ship in the image, under `/opt/styri/presets/` (and in
 | `mixed-fleet.yaml` | A ROS 2 robot and a VDA 5050 vehicle on one map: copy it and change the names |
 
 ```bash
-docker run --rm --network host -e STYRI_CONFIG=/opt/styri/presets/turtlebot4.yaml -v styri-data:/var/lib/styri ghcr.io/styri-dev/styri-core:v2.0.3
+docker run --rm --network host -e STYRI_CONFIG=/opt/styri/presets/turtlebot4.yaml -v styri-data:/var/lib/styri ghcr.io/styri-dev/styri-core:v2.0.4
 ```
 
 ## Check a file before you deploy it
@@ -44,7 +44,7 @@ find. It exits 0 when everything passes, 1 when a mapping fails and 2 when the
 file itself can't be used. Like the panel, it only listens.
 
 ```bash
-docker run --rm --network host -v "$PWD/styri.yaml:/etc/styri/styri.yaml:ro" ghcr.io/styri-dev/styri-core:v2.0.3 styri check
+docker run --rm --network host -v "$PWD/styri.yaml:/etc/styri/styri.yaml:ro" ghcr.io/styri-dev/styri-core:v2.0.4 styri check
 ```
 
 ```
@@ -197,7 +197,7 @@ docker run --rm --network host \
   -v "$PWD/styri-msgs:/opt/styri/overlay:ro" \
   -v "$PWD/styri.yaml:/etc/styri/styri.yaml:ro" \
   -v styri-data:/var/lib/styri \
-  ghcr.io/styri-dev/styri-core:v2.0.3
+  ghcr.io/styri-dev/styri-core:v2.0.4
 ```
 
 **3. Check it.** `styri check` (and the log at start) lists every overlay it
@@ -295,6 +295,10 @@ itself. With `bind`, it also listens on that LAN address, where each vehicle log
 in with its `username` and may use only its own topics. `tls_cert` and `tls_key`
 (mounted files) add TLS. It never bridges to another broker. `url` uses a site's
 broker instead, with `username` and `password_env` if it needs a login.
+Styri connects with its own client ID, made at each start (`styri-` and 16 random hex digits), so
+two Styris on one broker, such as a V2 panel beside a 3.0 one, never take over each other's
+session. A broker that only allows listed client IDs gets a fixed one with `client_id` (1 to 23
+letters, digits, `-` or `_`); give each Styri on that broker its own.
 
 **Interface name.** `interface` is the start of every VDA 5050 topic, `uagv` by default.
 It may have several levels, such as `fleet/uagv`, which a shared or cloud broker may

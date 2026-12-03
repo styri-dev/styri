@@ -13,6 +13,7 @@ import logging
 import math
 import os
 import re
+import secrets
 import ssl
 import time
 from dataclasses import dataclass, field
@@ -86,6 +87,9 @@ class VdaClient:
         self.other_interfaces: dict[str, set[str]] = {}  # interface name -> vehicles publishing under it
         self.watch_others = True  # off once a broker refuses the wide connection subscription
         self.mqtt: aiomqtt.Client | None = None
+        # Our own client ID, the same across reconnects. Not the process ID: in a container that's always 1,
+        # so two Styris on one broker (a V2 beside a 3.0, two panels) took over each other's session forever.
+        self.client_id = settings.broker.client_id or f"styri-{secrets.token_hex(8)}"
         self.connected = False
         self.seen_broker = False
         self.on_sent = None  # test hook: (topic, message)
@@ -134,7 +138,7 @@ class VdaClient:
         while True:
             subscribed_at = None
             try:
-                async with aiomqtt.Client(identifier=f"styri-{os.getpid()}", **self._client_args()) as client:
+                async with aiomqtt.Client(identifier=self.client_id, **self._client_args()) as client:
                     self.mqtt, self.connected, failures = client, True, 0
                     self.seen_broker = True
                     self.activity.add("connection", "Connected to the MQTT broker", "vda")
