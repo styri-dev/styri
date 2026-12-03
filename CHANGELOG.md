@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.0.0-rc.3 (release candidate, from the v3 branch; v2.0 stays the default until 3.0 is final)
+
+- **Two Styris on one MQTT broker no longer knock each other off.** Styri's client ID was
+  `styri-<process id>`, which is always 1 in a container: two Styris on one broker (a V2 panel beside
+  a 3.0 one, or two panels) took over each other's session every few seconds, for as long as both
+  ran. Each start now makes its own ID; `vda.broker.client_id` sets a fixed one for a broker that
+  only allows listed IDs. Found in the rc.2 install test.
+- **The start line names the product.** An extension can name itself in the log and in Activity, so
+  Styri Pro says "Styri Pro v… started (Core v…)" instead of only Core's version.
+
 ## 3.0.0-rc.1 (release candidate, from the v3 branch; v2.0 stays the default until 3.0 is final)
 
 - **Colour means a robot's status, nothing else.** Red is a fault (and an Operator stop not

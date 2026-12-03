@@ -113,7 +113,8 @@ test("activity log filters and exports CSV", async ({ page }) => {
   const csv = await readFile((await download.path())!, "utf8");
   expect(csv.split("\n")[0]).toBe('"timestamp","type","event","source"');
   expect(csv).toContain('"warning","Battery below 25 %","/battery_state"');
-  expect(csv).toMatch(/"state","styri v\d+\.\d+\.\d+(-[\w.]+)? started"/); // a release candidate too: 3.0.0-rc.1
+  // A release candidate too (3.0.0-rc.3); on Styri Pro, its own version and then Core's.
+  expect(csv).toMatch(/"state","(styri|Styri Pro) v\d+\.\d+\.\d+(-[\w.]+)? started( \(Core v\d+\.\d+\.\d+(-[\w.]+)?\))?"/);
 });
 
 test("with control off there are no control buttons", async ({ page }) => {

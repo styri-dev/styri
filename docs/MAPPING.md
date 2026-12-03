@@ -324,6 +324,10 @@ itself. With `bind`, it also listens on that LAN address, where each vehicle log
 in with its `username` and may use only its own topics. `tls_cert` and `tls_key`
 (mounted files) add TLS. It never bridges to another broker. `url` uses a site's
 broker instead, with `username` and `password_env` if it needs a login.
+Styri connects with its own client ID, made at each start (`styri-` and 16 random hex digits), so
+two Styris on one broker, such as a V2 panel beside a 3.0 one, never take over each other's
+session. A broker that only allows listed client IDs gets a fixed one with `client_id` (1 to 23
+letters, digits, `-` or `_`); give each Styri on that broker its own.
 
 **Interface name.** `interface` is the start of every VDA 5050 topic, `uagv` by default.
 It may have several levels, such as `fleet/uagv`, which a shared or cloud broker may

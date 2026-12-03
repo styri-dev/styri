@@ -155,6 +155,10 @@ class BridgeServer:
         self.holds = Holds()  # who is waiting behind whom, live
         self.background: list[Callable[[], Awaitable[None]]] = []
         self.on_shutdown: list[Callable[[], None]] = []
+        # What's running, as the log and Activity name it. An extension that ships its own version (Styri Pro)
+        # names itself, so a Pro panel doesn't report only the Core it's built on.
+        self.product = f"Styri v{__version__}"
+        self.started_line = f"styri v{__version__} started"
 
     # ---- outbound (any thread) ----------------------------------------
 
@@ -181,10 +185,10 @@ class BridgeServer:
         self.build_robots()
         async with serve(self._handler, self.cfg.host, self.cfg.port,
                          process_request=self._process_request, max_size=MAX_MESSAGE):
-            logger.info("Styri v%s on http://%s:%d", __version__, self.cfg.host, self.cfg.port)
+            logger.info("%s on http://%s:%d", self.product, self.cfg.host, self.cfg.port)
             if not self.static.available():
                 logger.warning("No UI build at %s; only the WebSocket is served", self.cfg.ui_dir)
-            self.activity.add("state", f"styri v{__version__} started", "styri-bridge")
+            self.activity.add("state", self.started_line, "styri-bridge")
             for problem in self.site.problems:
                 self.activity.add("warning", problem, "configuration")
             if self.cfg.mapping.error:

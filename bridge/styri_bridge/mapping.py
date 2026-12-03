@@ -195,6 +195,7 @@ class Broker:
     tls_key: str | None = None
     username: str | None = None      # Styri's own login on a site's broker
     password_env: str | None = None
+    client_id: str | None = None     # Styri's MQTT client ID, for a broker that only allows listed ones
 
 
 @dataclass(frozen=True)
@@ -718,7 +719,8 @@ def _settings(data: dict, env: dict, problems: list[str]) -> Settings:
     site = _Reader(data.get("site"), "site", problems, {"name", "map", "graph", "max_off_graph"})
     control = _Reader(data.get("control"), "control", problems, {"enabled", "session_hours", "stop_requires_login"})
     vda = _Reader(data.get("vda"), "vda", problems, {"broker", "interface"})
-    b = _Reader(vda.data.get("broker"), "vda.broker", problems, {"bundled", "url", "bind", "port", "tls_cert", "tls_key", "username", "password_env"})
+    b = _Reader(vda.data.get("broker"), "vda.broker", problems, {"bundled", "url", "bind", "port", "tls_cert", "tls_key", "username", "password_env",
+                                                                    "client_id"})
     url = b.str("url")
     if b.has("bundled") and b.bool("bundled", True) and url:
         problems.append("vda.broker: use either bundled: true or url, not both")
@@ -730,6 +732,8 @@ def _settings(data: dict, env: dict, problems: list[str]) -> Settings:
         problems.append("vda.broker.bind: the LAN address to listen on, like 192.168.1.20 (localhost is always on)")
     if b.has("tls_cert") != b.has("tls_key"):
         problems.append("vda.broker: tls_cert and tls_key go together")
+    if b.has("client_id") and not re.fullmatch(r"[0-9A-Za-z_-]{1,23}", b.str("client_id") or ""):
+        problems.append("vda.broker.client_id: 1 to 23 letters, digits, - or _ (what every MQTT broker accepts)")
     enabled = control.bool("enabled", False) or (env.get("STYRI_CONTROL") or "").strip().lower() in ("1", "true", "yes")
     return Settings(site_name=site.str("name"), map=site.str("map"), graph=site.str("graph"), control=enabled,
                     max_off_graph=site.num("max_off_graph", Settings.max_off_graph, positive=True),
@@ -738,7 +742,8 @@ def _settings(data: dict, env: dict, problems: list[str]) -> Settings:
                     interface=vda.str("interface", Settings.interface), vda_used="vda" in data,
                     broker=Broker(url=url, bind=b.str("bind"), port=int(b.num("port", Broker.port, positive=True)),
                                   tls_cert=b.str("tls_cert"), tls_key=b.str("tls_key"),
-                                  username=b.str("username"), password_env=b.str("password_env")))
+                                  username=b.str("username"), password_env=b.str("password_env"),
+                                  client_id=b.str("client_id")))
 
 
 def from_env(env: dict | None = None) -> RobotMap:
