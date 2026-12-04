@@ -62,7 +62,7 @@ for (const theme of ["light", "dark"] as const) {
       await login(page);
       await pauseResume(page);
       await page.goto(`/?theme=${theme}#robot/agv-07`);
-      const row = page.getByTestId("audit").locator(".hist").first();
+      const row = page.getByTestId("audit").locator(".hist").filter({ hasText: "Pause" }).first(); // ours: the newest Pause
       await expect(row).toContainText("admin");
       await row.scrollIntoViewIfNeeded();
       // A button: without a background of its own, it took the browser's light grey, under white text in dark.
