@@ -143,16 +143,15 @@ test("Run by: Styri in control, the label in listen, edited by an admin, shown a
     await expect(shown).toHaveText(markup); // the characters themselves, not markup
     await expect(shown.locator("b, img")).toHaveCount(0);
 
-    await page.goto("/#fleet");
-    await page.getByRole("button", { name: "List", exact: true }).click();
-    await expect(page.locator('.ftile[data-robot="agv-08"]').getByTestId("run-by")).toHaveText(markup);
-    await expect(page.locator('.ftile[data-robot="agv-08"]').getByTestId("run-by").locator("b, img")).toHaveCount(0);
-    await expect(page.locator('.ftile[data-robot="agv-07"]').getByTestId("run-by")).toHaveText("Styri");
+    // Three robots here, so the fleet page shows big tiles, not the list: Pro's fleet e2e (four robots)
+    // checks the list's Run by column. A robot in control is run by Styri, whatever its label.
+    await page.goto("/#robot/agv-07");
+    await expect(page.getByTestId("run-by")).toHaveText("Styri");
 
     // A Listen robot labelled Styri: the admin is warned, and it still listens.
     await setRunBy(page, "agv-08", "Styri");
-    await expect(page.locator('.ftile[data-robot="agv-08"]').getByTestId("run-by")).toHaveAttribute("data-conflict", "1");
     await page.goto("/#robot/agv-08");
+    await expect(page.getByTestId("run-by")).toHaveText("Styri");
     await expect(page.getByTestId("run-by-conflict")).toContainText("but agv-08 is in Listen");
     await expect(page.getByTestId("mode-panel")).toHaveAttribute("data-mode", "listen");
   } finally {
