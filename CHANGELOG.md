@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (v3 branch, for the next release candidate)
+## 3.0.0-rc.4 (release candidate, from the v3 branch; v2.0 stays the default until 3.0 is final)
 
 - **Run by: an optional label for what gives each robot its orders.** `run_by:` on a robot in
   styri.yaml (one line, up to 32 characters), such as `Fleet manager`. The fleet list has a Run by

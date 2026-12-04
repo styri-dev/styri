@@ -6,7 +6,7 @@ package_name = "styri_bridge"
 
 setup(
     name=package_name,
-    version="3.0.0rc3",
+    version="3.0.0rc4",
     packages=[package_name, f"{package_name}.control", f"{package_name}.vda"],
     package_data={f"{package_name}.vda": ["schemas/*"]},
     data_files=[
