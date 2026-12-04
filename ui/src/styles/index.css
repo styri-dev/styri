@@ -252,7 +252,7 @@ p { margin: 0; }
 .ftile--grid .ftile__pct { font-size: 15px; letter-spacing: 0; }
 .ftile__foot { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px; align-items: end; padding-top: 10px; border-top: 1px solid var(--line); }
 .flist { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--r-3); background: var(--surface-1); }
-.flist__row { display: grid; grid-template-columns: 24px 150px minmax(0, 1.2fr) 64px minmax(0, 1.5fr) 80px minmax(0, 0.8fr); gap: 12px; align-items: center; min-height: 48px; padding: 6px 16px; border: 0; border-top: 1px solid var(--line); color: var(--text-1); text-align: left; font-size: 14px; border-radius: 0; }
+.flist__row { display: grid; grid-template-columns: 24px 150px minmax(0, 1.2fr) 64px minmax(0, 1.5fr) 150px minmax(0, 0.8fr); gap: 12px; align-items: center; min-height: 48px; padding: 6px 16px; border: 0; border-top: 1px solid var(--line); color: var(--text-1); text-align: left; font-size: 14px; border-radius: 0; }
 .flist__row:hover { background: var(--surface-2) !important; }
 .flist__row--head { min-height: 0; padding: 8px 16px; border-top: 0; font-size: 12px; font-weight: 600; letter-spacing: 0.08em; color: var(--text-3); cursor: default; }
 .flist__row--head:hover { background: transparent !important; }
