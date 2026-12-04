@@ -64,6 +64,7 @@ for (const theme of ["light", "dark"] as const) {
       await page.goto(`/?theme=${theme}#robot/agv-07`);
       const row = page.getByTestId("audit").locator(".hist").filter({ hasText: "Pause" }).first(); // ours: the newest Pause
       await expect(row).toContainText("admin");
+      await expect(row.locator(".status")).toContainText("Done"); // its outcome is in: until then the row reads Event
       await row.scrollIntoViewIfNeeded();
       // A button: without a background of its own, it took the browser's light grey, under white text in dark.
       expect(await row.evaluate((e) => getComputedStyle(e).backgroundColor)).toBe("rgba(0, 0, 0, 0)");
