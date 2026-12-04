@@ -9,6 +9,11 @@
   shows its label, or Not set. A listen robot labelled Styri gets an admin warning. A label only:
   it never changes who may command a robot. The fleet message carries `run_by`, `run_by_shown` and
   `run_by_conflict`.
+- **Three phone-layout fixes (found in rc.3, at 390 px).** The bottom tab bar fits every tab on one
+  row (it had four columns for five tabs, so Topics wrapped). Rows in a robot's command history have
+  the panel's own background (they took the browser's light grey, white on white in dark). The
+  fleet page's Grid/List switch no longer sits on the filter (the scrolling page squeezed its
+  header). Each has a screenshot test at 390 px, light and dark.
 
 ## 3.0.0-rc.3 (release candidate, from the v3 branch; v2.0 stays the default until 3.0 is final)
 
