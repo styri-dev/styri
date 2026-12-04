@@ -92,6 +92,7 @@ class RobotView:
     # listen or control. Listen unless styri.yaml (with control on) or an admin says control.
     # Every way out checks it: the control service, the VDA 5050 client and the ROS 2 sink.
     control_mode: str = "listen"
+    run_by: str | None = None  # the label: styri.yaml's, or an admin's from the panel. Never changes who may command it.
 
     @property
     def map(self) -> RobotMap:
@@ -274,6 +275,23 @@ def off_graph(view: RobotView, pose: dict | None, graph: Graph | None, limit: fl
     return None if off is None else round(off, 1)
 
 
+RUN_BY_STYRI = "Styri"
+RUN_BY_NOT_SET = "Not set"
+
+
+def run_by_shown(mode: str, run_by: str | None) -> str:
+    """What the panel shows as "Run by": Styri gives a robot in control its orders, whatever the label says;
+    a robot in listen shows its label, or Not set."""
+    if mode == "control":
+        return RUN_BY_STYRI
+    return run_by or RUN_BY_NOT_SET
+
+
+def run_by_conflict(mode: str, run_by: str | None) -> bool:
+    """A robot in listen whose label says Styri: Styri sends it nothing, so the label is wrong, or the mode is."""
+    return mode != "control" and (run_by or "").strip().casefold() == RUN_BY_STYRI.casefold()
+
+
 def describe(view: RobotView, snap: dict, graph: Graph | None = None, off_limit: float = 2.0) -> dict:
     """The unified model for one robot, from its latest snapshot."""
     robot, live = view.map, view.live
@@ -292,6 +310,8 @@ def describe(view: RobotView, snap: dict, graph: Graph | None = None, off_limit:
         "task": {"id": live.task_id, "state": "paused" if live.paused and live.task_state == "active" else live.task_state,
                  "last_node": live.last_node, "route": live.route, "nodes_total": live.route_total},
         "control_mode": view.control_mode, "capabilities": allowed(view),
+        "run_by": view.run_by, "run_by_shown": run_by_shown(view.control_mode, view.run_by),
+        "run_by_conflict": run_by_conflict(view.control_mode, view.run_by),
         "limits": {"max_linear": robot.link.max_linear, "max_angular": robot.link.max_angular}, "points": [p[0] for p in robot.link.points],
         "vehicle_stop": live.vehicle_stop, "unsupported": live.unsupported, "factsheet": live.factsheet, "stop": stop_status(view),
         "stop_at": live.stop_at, "command": describe_command(live.command),

@@ -111,6 +111,10 @@ export interface RobotModel {
   off_graph: number | null; // metres from the route
   mode: string | null; // VDA 5050 operatingMode
   control_mode: "listen" | "control"; // listen: another system commands it, Styri sends nothing
+  // A label only, never who may command it: what gives it its orders (styri.yaml's run_by, or an admin's).
+  run_by?: string | null;
+  run_by_shown?: string; // "Styri" in control, whatever the label; in listen the label, or "Not set"
+  run_by_conflict?: boolean; // in listen, but the label says Styri
   load: number | null;
   task: { id: string | null; state: "idle" | "active" | "paused" | "failed" | "done"; last_node: string | null; route: string[]; nodes_total: number };
   capabilities: Capabilities;

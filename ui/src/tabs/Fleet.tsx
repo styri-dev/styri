@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { PanelContext } from "../App";
 import { Spinner } from "../control/Header";
-import { ModeBadge, MODE_WORD, modeOf } from "../control/Mode";
+import { ModeBadge, MODE_WORD, modeOf, RUN_BY_CONFLICT_NOTE, RUN_BY_NOT_SET, runByShown } from "../control/Mode";
 import { TaskLine } from "../control/RobotCard";
 import { FleetFilter, NoneShown, useFiltered } from "../control/FleetFilter";
 import { PROTOCOL, type RobotView } from "../view";
@@ -91,12 +91,22 @@ function GridTile({ v, ctx }: { v: RobotView; ctx: PanelContext }) {
   );
 }
 
+/** The fleet list's Run by: a label (Styri in control). An admin sees ▲ where it contradicts the mode. */
+function RunByCell({ ctx, r }: { ctx: PanelContext; r: RobotView["r"] }) {
+  const shown = runByShown(r);
+  const conflict = ctx.access.admin && !!r.run_by_conflict;
+  return (
+    <span className={`small ellipsis ${shown === RUN_BY_NOT_SET ? "text-3" : ""}`} data-testid="run-by" data-conflict={conflict ? "1" : undefined}
+      title={conflict ? RUN_BY_CONFLICT_NOTE : `Run by: ${shown}`}>{conflict && <span aria-hidden="true">▲ </span>}{shown}</span>
+  );
+}
+
 function ListRows({ ctx, robots }: { ctx: PanelContext; robots: RobotView[] }) {
   const { phone } = ctx;
   const bg = (v: RobotView) => (v.unconfirmed || v.key === "fault" ? "var(--fault-bg)" : v.key === "warn" ? "var(--warn-bg)" : "transparent");
   return (
     <div className="flist">
-      {!phone && <div className="flist__row flist__row--head"><span /><span>ROBOT</span><span>VERDICT</span><span className="right">BATTERY</span><span>TASK</span><span>PROTOCOL · MODE</span></div>}
+      {!phone && <div className="flist__row flist__row--head"><span /><span>ROBOT</span><span>VERDICT</span><span className="right">BATTERY</span><span>TASK</span><span>PROTOCOL · MODE</span><span>RUN BY</span></div>}
       {robots.map((v) => phone ? (
         <button key={v.r.name} type="button" className="ftile flist__phone" style={{ background: bg(v) }} data-robot={v.r.name} data-health={v.health} data-task={v.r.task.state}
           onClick={() => ctx.openMap(v.r.name)}>
@@ -121,6 +131,7 @@ function ListRows({ ctx, robots }: { ctx: PanelContext; robots: RobotView[] }) {
             {v.t2 && <span className="mono xsmall text-2 nowrap">{v.t2}</span>}
           </span>
           <span className="xsmall text-2 nowrap" data-protocol={v.r.protocol}><span className="mono">{PROTOCOL[v.r.protocol]}</span> · <span data-testid="mode-badge" data-mode={modeOf(v.r)}>{MODE_WORD[modeOf(v.r)]}</span></span>
+          <RunByCell ctx={ctx} r={v.r} />
         </button>
       ))}
     </div>

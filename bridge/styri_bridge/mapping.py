@@ -66,10 +66,27 @@ SITE_SECTIONS = {"site", "control", "vda"}  # the whole file's, never one robot'
 ROBOT_KEYS = {"name", "protocol", "namespace", "domain_id", "vendor", "model", "cmd_vel", "nav2_action", "pose", "odom",
               "velocity", "scan", "radius",
               "pause_topic", "max_linear", "max_angular", "manufacturer", "serial", "username", "password_env",
-              "map_offset", "instant_actions", "points", "mode"}
+              "map_offset", "instant_actions", "points", "mode", "run_by"}
 PROTOCOLS = ("ros2", "vda5050")
 # listen: Styri watches and sends this robot nothing (another system gives it orders). control: Styri may command it.
 MODES = ("listen", "control")
+# run_by: what gives a listening robot its orders, as a label people read ("Fleet manager"). A label only: it never
+# changes who may command the robot. The panel shows "Styri" for a robot in control, whatever it says.
+RUN_BY_MAX = 32
+
+
+def clean_run_by(value) -> tuple[str | None, str | None]:
+    """A run_by label as given (styri.yaml or the panel): (the text, or None for none; a problem, or None)."""
+    if value is None:
+        return None, None
+    if not isinstance(value, str):
+        return None, "expected text"
+    text = value.strip()
+    if any(ord(c) < 32 or ord(c) == 127 for c in text):
+        return None, "one line of text"
+    if len(text) > RUN_BY_MAX:
+        return None, f"up to {RUN_BY_MAX} characters"
+    return text or None, None
 KINDS = {"number", "text", "bool"}
 INSTANT_ACTIONS = ("startPause", "stopPause", "cancelOrder", "factsheetRequest")
 # VDA 5050 asks for a state message at least every 30 s, so silence below that is normal.
@@ -136,6 +153,7 @@ class Link:
     """How Styri reaches a robot, beyond the values it shows."""
     protocol: str = "ros2"
     mode: str = "listen"  # as styri.yaml sets it; the panel may change it (control/modes.py)
+    run_by: str | None = None  # a label: what gives it its orders in listen; an admin may change it (control/modes.py)
     vendor: str | None = None
     model: str | None = None
     # ROS 2: what may be sent (the whitelist), and where the pose comes from.
@@ -507,13 +525,16 @@ def _link(data: dict, where: str, problems: list[str], namespace: str) -> Link:
     if mode not in MODES:
         problems.append(f"{where}mode: listen or control")
         mode = "listen"
+    run_by, problem = clean_run_by(data.get("run_by"))
+    if problem:
+        problems.append(f"{where}run_by: {problem}")
 
     def topic(key):
         return resolve(r.topic(key), namespace) if r.has(key) else None
 
     offset = _Reader(data.get("map_offset"), f"{where}map_offset", problems, {"x", "y", "theta"})
     limits = (r.num("max_linear", Link.max_linear, positive=True), r.num("max_angular", Link.max_angular, positive=True))
-    common = dict(protocol=protocol, mode=mode, vendor=r.str("vendor"), model=r.str("model"), max_linear=limits[0],
+    common = dict(protocol=protocol, mode=mode, run_by=run_by, vendor=r.str("vendor"), model=r.str("model"), max_linear=limits[0],
                   max_angular=limits[1], points=_points(data.get("points"), f"{where}points", problems),
                   map_offset=(offset.num("x", 0.0), offset.num("y", 0.0), offset.num("theta", 0.0)))
     ros_only = [k for k in ("cmd_vel", "nav2_action", "pause_topic", "pose", "odom", "velocity", "scan", "radius") if r.has(k)]

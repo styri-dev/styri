@@ -261,6 +261,7 @@ robots:
   - name: agv-07
     protocol: vda5050
     mode: listen                     # another system gives it its orders; Styri only watches it
+    run_by: Fleet manager            # optional label: what gives it its orders (see Run by)
     manufacturer: acme
     serial: "SN-0007"
     username: agv07                  # its login on the bundled broker
@@ -294,6 +295,16 @@ control, off puts them all in listen; single robots can still be switched afterw
 Each change is in the audit log (who, when, the old and the new mode) and is kept in the data volume across restarts, until the robot's
 `mode` in styri.yaml changes, which then wins. With `control.enabled: false` (a view-only
 panel) every robot listens, whatever its `mode` says.
+
+**Run by.** An optional label per robot, `run_by:`, says what gives a listening robot its
+orders: `Fleet manager`, `FLOW+ Ctrl`, `Vendor software`. Free text, one line, up to 32
+characters; the panel shows it as text, never as markup. The fleet list's **Run by** column and
+the line under Listen or control on a robot's page show **Styri** for a robot in control,
+whatever its label says, because Styri gives it its orders; a robot in listen shows its label, or
+**Not set**. A listen robot labelled `Styri` contradicts its mode, and admins see a warning on its
+page and a ▲ in the list. An admin can edit the label on the robot's page; the change is kept with
+the robot's mode, in the audit log and in Activity, until `run_by` in styri.yaml changes, which
+then wins. It's a label only: it never changes who may command a robot. That's the mode's job.
 
 **Refused commands** are in the audit log twice: every attempt, kept for 24 hours, and one
 line per robot, command and minute with a count, kept for good. Activity shows the per-minute

@@ -109,3 +109,54 @@ test("Pause from Styri says who paused it", async ({ page }) => {
   await expect(chip).toHaveAttribute("title", "Paused by admin, from Styri");
   await expect(page.locator('.ftile[data-robot="agv-07"]').getByTestId("paused-note")).toHaveCount(0); // that's for a robot in Listen
 });
+
+/** As admin, over the panel's own WebSocket: one robot's Run by label. */
+async function setRunBy(page: Page, robot: string, runBy: string) {
+  const reply = await page.evaluate(async ({ robot, runBy, password }) => {
+    const ws = new WebSocket(`ws://${location.host}/ws`);
+    await new Promise((r) => (ws.onopen = r));
+    const got = new Promise<any>((done) => ws.addEventListener("message", (e) => {
+      const m = JSON.parse(e.data);
+      if (m.type === "auth") ws.send(JSON.stringify({ action: "SET_RUN_BY", robot, run_by: runBy }));
+      if ((m.type === "ack" && m.action === "SET_RUN_BY") || m.type === "error") done(m);
+    }));
+    ws.send(JSON.stringify({ action: "LOGIN", username: "admin", password }));
+    const m = await got;
+    ws.close();
+    return m;
+  }, { robot, runBy, password: PASSWORD });
+  expect(reply.type).toBe("ack");
+}
+
+test("Run by: Styri in control, the label in listen, edited by an admin, shown as text", async ({ page }) => {
+  await page.goto("/#fleet");
+  await login(page);
+  await setMode(page, "agv-08", "listen");
+  try {
+    const markup = "<b>FM</b><img src=x>";
+    await page.goto("/#robot/agv-08");
+    await expect(page.getByTestId("run-by")).toHaveText("Not set");
+    await page.getByTestId("run-by-edit").click();
+    await page.getByTestId("run-by-input").fill(markup);
+    await page.getByTestId("run-by-save").click();
+    const shown = page.getByTestId("run-by");
+    await expect(shown).toHaveText(markup); // the characters themselves, not markup
+    await expect(shown.locator("b, img")).toHaveCount(0);
+
+    await page.goto("/#fleet");
+    await page.getByRole("button", { name: "List", exact: true }).click();
+    await expect(page.locator('.ftile[data-robot="agv-08"]').getByTestId("run-by")).toHaveText(markup);
+    await expect(page.locator('.ftile[data-robot="agv-08"]').getByTestId("run-by").locator("b, img")).toHaveCount(0);
+    await expect(page.locator('.ftile[data-robot="agv-07"]').getByTestId("run-by")).toHaveText("Styri");
+
+    // A Listen robot labelled Styri: the admin is warned, and it still listens.
+    await setRunBy(page, "agv-08", "Styri");
+    await expect(page.locator('.ftile[data-robot="agv-08"]').getByTestId("run-by")).toHaveAttribute("data-conflict", "1");
+    await page.goto("/#robot/agv-08");
+    await expect(page.getByTestId("run-by-conflict")).toContainText("but agv-08 is in Listen");
+    await expect(page.getByTestId("mode-panel")).toHaveAttribute("data-mode", "listen");
+  } finally {
+    await setRunBy(page, "agv-08", "");
+    await setMode(page, "agv-08", "control");
+  }
+});

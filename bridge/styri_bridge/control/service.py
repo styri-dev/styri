@@ -29,7 +29,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from websockets.exceptions import ConnectionClosed
 
-from ..mapping import MODES
+from ..mapping import MODES, clean_run_by
 from ..model import (COMMAND_STEPS, LISTEN_ONLY, Command, RobotView, advance, allowed, controlled, held_goal_step,
                      is_stale, next_step, stop_over, stop_sent, to_site)
 from ..server import MAX_MESSAGE, MAX_MESSAGE_LOGGED_IN, BridgeServer, Session, peer_ip
@@ -105,10 +105,13 @@ class Control:
         b.actions["AUDIT"] = self._audit_rows
         b.actions["GRAPH_SAVE"] = self._graph_save
         b.actions["SET_MODE"] = self._set_mode
+        b.actions["SET_RUN_BY"] = self._set_run_by
         b.actions["SITE_ORDERS"] = self._site_orders
         b.start_mode = lambda view: self.modes.start(view.name, b.file_mode(view))
+        b.start_run_by = lambda view: self.modes.start_run_by(view.name, view.map.link.run_by)
         for view in b.robots:  # already built when Styri starts; build_robots() does the rest
             view.control_mode = b.start_mode(view)
+            view.run_by = b.start_run_by(view)
         for action, handler in (("USERS", self._users), ("USER_ADD", self._user_add), ("USER_REMOVE", self._user_remove),
                                 ("USER_ROLE", self._user_role), ("USER_PASSWORD", self._user_password),
                                 ("SWITCHES", self._set_switches)):
@@ -469,6 +472,33 @@ class Control:
         self._change_mode(session, user.name, view, mode)
         self.bridge.publish_threadsafe(self.bridge.fleet())
         return {"type": "ack", "action": "SET_MODE", "robot": view.id}
+
+    async def _set_run_by(self, session: Session, data: dict) -> dict:
+        """An admin's run_by label for one robot. A label only: who may command the robot stays its mode's business."""
+        user = self._account(session, touch=True)
+        robot = data.get("robot") if isinstance(data.get("robot"), str) else None
+        raw = data.get("run_by")
+        payload = {"run_by": raw[:64] if isinstance(raw, str) else raw}
+        if user is None or not user.can(ADMIN):
+            return self._reject(session, "SET_RUN_BY", "Log in as an admin to change what a robot is run by.", robot, payload)
+        view = self._find(data)
+        if view is None:
+            return self._reject(session, "SET_RUN_BY", f"no robot {str(robot)[:64]!r} on this panel", robot, payload)
+        text, problem = clean_run_by(raw)
+        if problem:
+            return self._reject(session, "SET_RUN_BY", f"Run by: {problem}.", view.id, payload)
+        if text == view.run_by:
+            return {"type": "ack", "action": "SET_RUN_BY", "robot": view.id, "note": "Already that. Nothing changed."}
+        old = view.run_by
+        view.run_by = text
+        self.modes.set_run_by(view.name, text, view.map.link.run_by)
+        self.audit.record("command", client=session.client, user=user.name, action="SET_RUN_BY", robot=view.id,
+                          payload={"from": old, "to": text}, user_agent=self._agent(session))
+        said = f"“{text}”" if text else "not set"
+        view.monitor.activity.add("state", f"Run by set to {said} by {user.name} (a label: it doesn't change the mode)",
+                                  "control")
+        self.bridge.publish_threadsafe(self.bridge.fleet())
+        return {"type": "ack", "action": "SET_RUN_BY", "robot": view.id}
 
     def _change_mode(self, session: Session, who: str, view: RobotView, mode: str, by: str | None = None) -> None:
         """One robot into listen or control, kept, and in the audit log: who, when, from and to."""

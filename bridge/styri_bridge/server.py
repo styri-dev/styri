@@ -226,6 +226,11 @@ class BridgeServer:
             self.activity.add("warning", f"{robot['name']}: {robot['reason']}", "configuration")
         for view in self.robots:
             view.control_mode = self.start_mode(view)
+            view.run_by = self.start_run_by(view)
+
+    def start_run_by(self, view: RobotView) -> str | None:
+        """A robot's run_by label: styri.yaml's; control (control/service.py) adds an admin's change from the panel."""
+        return view.map.link.run_by
 
     def start_mode(self, view: RobotView) -> str:
         """The mode a robot starts in. Without control (a view-only panel) every robot listens;

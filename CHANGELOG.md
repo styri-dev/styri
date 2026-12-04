@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased (v3 branch, for the next release candidate)
+
+- **Run by: an optional label for what gives each robot its orders.** `run_by:` on a robot in
+  styri.yaml (one line, up to 32 characters), such as `Fleet manager`. The fleet list has a Run by
+  column, and a robot's page shows it under Listen or control, where an admin can edit it (kept with
+  the mode, in the audit log and in Activity). A robot in control always shows Styri; one in listen
+  shows its label, or Not set. A listen robot labelled Styri gets an admin warning. A label only:
+  it never changes who may command a robot. The fleet message carries `run_by`, `run_by_shown` and
+  `run_by_conflict`.
+
 ## 3.0.0-rc.3 (release candidate, from the v3 branch; v2.0 stays the default until 3.0 is final)
 
 - **Two Styris on one MQTT broker no longer knock each other off.** Styri's client ID was

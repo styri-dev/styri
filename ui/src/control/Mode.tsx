@@ -7,6 +7,15 @@ export const LISTEN_NOTE = "Listen only: another system controls this robot. Sty
 
 export const modeOf = (r: RobotModel) => r.control_mode ?? "listen";
 
+/** "Run by": a label only. Styri for a robot in control, whatever the label says; in listen the label, or Not set.
+ *  The bridge works it out (model.run_by_shown); this is the same rule for an older bridge. */
+export const RUN_BY_MAX = 32;
+export const RUN_BY_NOT_SET = "Not set";
+export const runByShown = (r: RobotModel) =>
+  r.run_by_shown ?? (modeOf(r) === "control" ? "Styri" : r.run_by || RUN_BY_NOT_SET);
+export const RUN_BY_CONFLICT_NOTE = "Run by says Styri, but this robot is in Listen: Styri sends it nothing. "
+  + "Change the label to what gives it its orders, or switch it to control.";
+
 /** The small marker beside a robot's name, everywhere it's listed. */
 export function ModeBadge({ r, size }: { r: RobotModel; size?: "sm" | "grid" }) {
   const mode = modeOf(r);

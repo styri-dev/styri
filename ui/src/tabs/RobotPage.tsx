@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { PanelContext, View } from "../App";
 import type { AuditRow, MappingRow, RobotModel, Snapshot } from "../bridge";
-import { ModeBadge, MODE_WORD, modeOf } from "../control/Mode";
+import { ModeBadge, MODE_WORD, modeOf, RUN_BY_CONFLICT_NOTE, RUN_BY_MAX, RUN_BY_NOT_SET, runByShown } from "../control/Mode";
 import { TaskPanel } from "../control/RobotCard";
 import { auditView, PROTOCOL, type RobotView } from "../view";
 
@@ -124,6 +124,47 @@ function MappingBanner({ rows }: { rows: MappingRow[] }) {
   );
 }
 
+/** What gives the robot its orders, as a label: Styri in control, whatever it says; in listen the label, or Not set.
+ *  An admin edits it here. It never changes who may command the robot: the mode does. */
+function RunBy({ ctx, r }: { ctx: PanelContext; r: RobotModel }) {
+  const [text, setText] = useState<string | null>(null); // null: not editing
+  const shown = runByShown(r), admin = ctx.access.admin;
+  const save = () => { ctx.send({ action: "SET_RUN_BY", robot: r.id, run_by: (text ?? "").trim() }); setText(null); };
+  return (
+    <>
+      <span className="runby small" data-testid="run-by-line">
+        <span className="text-2">Run by </span>
+        <span className={shown === RUN_BY_NOT_SET ? "text-3" : "strong"} data-testid="run-by">{shown}</span>
+        {modeOf(r) === "control" && r.run_by && <span className="text-3"> · in Listen: {r.run_by}</span>}
+        {admin && text === null && (
+          <button type="button" className="runby__edit" data-testid="run-by-edit" onClick={() => setText(r.run_by ?? "")}>Edit</button>
+        )}
+      </span>
+      {admin && text !== null && (
+        <form className="ask ask--add runby__form" data-testid="run-by-form" onSubmit={(e) => { e.preventDefault(); save(); }}>
+          <label className="field">
+            <span className="small text-2">Run by, while it's in Listen (a label only, up to {RUN_BY_MAX} characters)</span>
+            <input className="input input--small" type="text" maxLength={RUN_BY_MAX} autoFocus placeholder="Fleet manager"
+              data-testid="run-by-input" value={text} onChange={(e) => setText(e.target.value)} />
+          </label>
+          <div className="ask__btns">
+            <button type="button" className="btn-outline" onClick={() => setText(null)}>Cancel</button>
+            <button type="submit" className="btn-solid" data-testid="run-by-save">Save</button>
+          </div>
+        </form>
+      )}
+      {admin && r.run_by_conflict && (
+        <div className="warnask runby__warn" data-testid="run-by-conflict">
+          <div className="warnask__text">
+            <span className="warnask__title">▲ Run by says Styri, but {r.name} is in Listen</span>
+            <span className="small text-2">{RUN_BY_CONFLICT_NOTE}</span>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
 /** Listen or control, and for an admin the switch. The bridge logs each change: who, when, from and to. */
 function ModePanel({ ctx, r }: { ctx: PanelContext; r: RobotModel }) {
   const [asking, setAsking] = useState(false);
@@ -137,6 +178,7 @@ function ModePanel({ ctx, r }: { ctx: PanelContext; r: RobotModel }) {
     <section className="panel modepanel" data-testid="mode-panel" data-mode={mode}>
       <span className="microlabel">LISTEN OR CONTROL</span>
       <span className="small">{what}</span>
+      <RunBy ctx={ctx} r={r} />
       {!ctx.access.admin && <span className="small text-3">Only an admin can change it.</span>}
       {ctx.access.admin && !asking && (
         <button type="button" className="btn-outline" data-testid="mode-change" onClick={() => setAsking(true)}>Switch to {MODE_WORD[other].toLowerCase()}</button>
