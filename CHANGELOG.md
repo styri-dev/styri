@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.0.0
+
+3.0.0-rc.4, released as is: only the version changed. Everything below, from 3.0.0-rc.1 to rc.4, is in
+3.0.0. Not in it, planned for 3.0.1: the order of commands in a robot's history when two have the same
+timestamp.
+
 ## 3.0.0-rc.4 (release candidate, from the v3 branch; v2.0 stays the default until 3.0 is final)
 
 - **Run by: an optional label for what gives each robot its orders.** `run_by:` on a robot in
