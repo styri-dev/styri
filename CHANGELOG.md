@@ -2,8 +2,8 @@
 
 ## Unreleased (3.0.1)
 
-- **Listen or control has room to breathe.** On a robot's page, the Switch button sits 16 px below
-  Run by, and the panel has 16 px below the button. Before, the button sat right under Run by and almost
+- **Listen or control has room to breathe.** On a robot's page, the Switch button sits 24 px below
+  Run by, and the panel has 20 px below the button. Before, the button sat right under Run by and almost
   on the panel's bottom edge.
 
 ## 3.0.0

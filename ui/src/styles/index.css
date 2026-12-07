@@ -438,8 +438,8 @@ p { margin: 0; }
 .panel--flat { padding-bottom: 14px; }
 .panel--ros { gap: 8px; padding-bottom: 14px; }
 /* Listen or control: room around the switch, and below it to the panel's edge. */
-.modepanel { padding-bottom: 16px; }
-.modepanel > .btn-outline, .modepanel > .ask, .modepanel > .text-3 { margin-top: 16px; }
+.modepanel { padding-bottom: 20px; }
+.modepanel > .btn-outline, .modepanel > .ask, .modepanel > .text-3 { margin-top: 24px; }
 .panel__head { display: flex; justify-content: space-between; align-items: baseline; padding-bottom: 8px; }
 .panel__title { padding-bottom: 8px; }
 .panel__none { padding: 8px 0 12px; border-top: 1px solid var(--line); font-size: 14px; color: var(--text-3); }
