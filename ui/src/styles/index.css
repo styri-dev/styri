@@ -710,8 +710,9 @@ p { margin: 0; }
    the robot page scrolls as one, with its control column first or, while driving, a dock at the bottom. */
 @media (max-width: 1099px) and (min-width: 640px) {
   .app[data-view="map"] .main, .app[data-view="robot"] .main { flex-direction: column; overflow-y: auto; }
-  .app[data-view="map"] .main__page { flex: none; }
-  .app[data-view="map"] .mapview { flex: none; aspect-ratio: 1600 / 960; min-height: 360px; }
+  .app[data-view="map"] .main__page { flex: 1 0 auto; display: flex; flex-direction: column; }
+  /* At least the floor's own shape; more when the card leaves room, so there's no empty band under it. */
+  .app[data-view="map"] .mapview { flex: 1 0 auto; min-height: max(360px, calc(100vw * 960 / 1600)); }
   .app[data-view="map"] .card { flex: none; width: auto; overflow: visible; border-left: 0; border-top: 1px solid var(--line-strong); }
   .app[data-view="map"] .card__in { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .app[data-view="map"] .card__in > * { grid-column: 2; }

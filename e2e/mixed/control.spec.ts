@@ -322,7 +322,7 @@ test("a robot that goes silent: No reply, the card turns red, its health stays",
   fake.kill();
 });
 
-test("after Stop all, the banner slims to one line, and only says paused if every robot is", async ({ page }) => {
+test("after Stop all, the banner slims to one line with a ■ Stopped chip per robot, and only says paused if every robot is", async ({ page }) => {
   await page.goto("/#fleet");
   const stop = page.getByTestId("stop-all");
   await stop.scrollIntoViewIfNeeded();
@@ -334,7 +334,10 @@ test("after Stop all, the banner slims to one line, and only says paused if ever
   const banner = page.getByTestId("stop-all-banner");
   await expect(banner).toContainText("All stopped", { timeout: 15_000 });
   await expect(banner).not.toContainText("robots paused"); // amr-01 is ROS 2: it stops without pausing
-  await expect(banner.locator(".sachip")).toHaveCount(0);
+  // The design's fleet banner: one chip per robot it stopped, each ■ Stopped.
+  const chips = banner.getByTestId("stop-all-chip");
+  await expect(chips).not.toHaveCount(0);
+  for (const chip of await chips.all()) await expect(chip).toHaveAttribute("data-stop", "stopped");
   await banner.getByRole("button", { name: "Dismiss" }).click();
   await expect(banner).toHaveCount(0);
 });
@@ -480,6 +483,7 @@ test("Stop all stops only the robots in Control, and says the Listen ones were l
     const last = page.getByTestId("stop-all-banner");
     if (await last.isVisible()) await last.getByRole("button", { name: "Dismiss" }).click();
     const before = { listen: (await robotNow(page, "agv-08")).stop_at, control: (await robotNow(page, "agv-07")).stop_at };
+    const since = Date.now() - 2_000; // this Stop all only, not one from an earlier test
     const b = (await page.getByTestId("stop-all").boundingBox())!;
     await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
     await page.mouse.down();
@@ -488,6 +492,10 @@ test("Stop all stops only the robots in Control, and says the Listen ones were l
     const banner = page.getByTestId("stop-all-banner");
     await expect(banner).toContainText("All stopped", { timeout: 15_000 });
     await expect(banner.getByTestId("stop-all-listen")).toHaveText("Listen robots were not included: Styri sends them nothing.");
+    // One chip per robot it stopped; none for the Listen robot.
+    await expect(banner.locator('[data-testid="stop-all-chip"][data-robot="agv-07"]')).toHaveAttribute("data-stop", "stopped");
+    await expect(banner.locator('[data-testid="stop-all-chip"][data-robot="agv-07"]')).toContainText("■ Stopped");
+    await expect(banner.locator('[data-testid="stop-all-chip"][data-robot="agv-08"]')).toHaveCount(0);
     await expect.poll(async () => (await robotNow(page, "agv-07")).stop_at).not.toBe(before.control);
     expect((await robotNow(page, "agv-08")).stop_at).toBe(before.listen); // nothing sent to it
     const audit = await page.evaluate(async (password) => {
@@ -503,7 +511,6 @@ test("Stop all stops only the robots in Control, and says the Listen ones were l
       ws.close();
       return m.rows ?? [];
     }, PASSWORD);
-    const since = Date.now() - 30_000;
     const stopped = audit.filter((a: any) => a.command === "OPERATOR_STOP" && new Date(a.time).getTime() > since).map((a: any) => String(a.robot));
     expect(stopped.some((r: string) => /(^|\/)agv-07$/.test(r))).toBe(true);
     expect(stopped.some((r: string) => /(^|\/)agv-08$/.test(r))).toBe(false);

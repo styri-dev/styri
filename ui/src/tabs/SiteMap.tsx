@@ -240,10 +240,22 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
   const bw = B.x1 - B.x0, bh = B.y1 - B.y0;
   // The whole floor, clear of the controls at the top and the scale at the bottom. Fit all does the same after a zoom.
   const padT = phone ? 60 : 72, padB = phone ? 12 : 40;
-  const fit = Math.max(1, phone ? Math.min((mw - 32) / bw, (visH - 24) / bh) : Math.min((mw - 40) / bw, (visH - padT - padB) / bh));
-  void fitAll;
+  // Below 1100 px the map fills its height (no empty band): the floor covers the pane and the view centres on what matters.
+  const narrow = typeof window !== "undefined" && window.innerWidth < 1100;
+  const coverFit = narrow && !editing && !fitAll; // Fit all shows the whole floor again
+  // Up to covering the pane, but never so far that a robot leaves it.
+  const contain = phone ? Math.min((mw - 32) / bw, (visH - 24) / bh) : Math.min((mw - 40) / bw, (visH - padT - padB) / bh);
+  const posed = models.filter((r) => r.pose).map((r) => r.pose!);
+  const R = posed.length ? { x0: Math.min(...posed.map((q) => q.x)) - 2, x1: Math.max(...posed.map((q) => q.x)) + 2, y0: Math.min(...posed.map((q) => q.y)) - 2, y1: Math.max(...posed.map((q) => q.y)) + 2 } : null;
+  const keepAll = R ? Math.min((mw - 32) / (R.x1 - R.x0), (visH - 24) / (R.y1 - R.y0)) : contain;
+  // A phone covers its pane outright and centres on the faults; "N robots off-screen · Fit all" says what's outside.
+  const fill = Math.max((mw - 16) / bw, (visH - 16) / bh);
+  const fit = Math.max(1, coverFit ? Math.max(contain, phone ? fill : Math.min(fill, keepAll)) : contain);
+
   const sc = (phone ? Math.max(fit, PHONE_MIN_SCALE) : fit) * zoom;
-  const focusP = sel?.pose ?? { x: (B.x0 + B.x1) / 2, y: (B.y0 + B.y1) / 2 };
+  const hot = robots.filter((v) => v.r.pose && (v.unconfirmed || v.key === "fault" || v.key === "warn")).map((v) => v.r.pose!);
+  const mid = (ps: { x: number; y: number }[]) => ({ x: ps.reduce((a, q) => a + q.x, 0) / ps.length, y: ps.reduce((a, q) => a + q.y, 0) / ps.length });
+  const focusP = sel?.pose ?? (coverFit && phone && hot.length ? mid(hot) : coverFit && R ? { x: (R.x0 + R.x1) / 2, y: (R.y0 + R.y1) / 2 } : { x: (B.x0 + B.x1) / 2, y: (B.y0 + B.y1) / 2 });
   let ox = (mw - bw * sc) / 2 - B.x0 * sc;
   let oy = (phone ? (visH - bh * sc) / 2 : padT + (visH - padT - padB - bh * sc) / 2) + B.y1 * sc;
   // Following a robot stops at the floor's edge, unless the robot itself has gone past it.
@@ -383,7 +395,7 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
   const boxes: Box[] = [];
   const hit = (b: Box) => boxes.some((o) => b.x < o.x + o.w && b.x + b.w > o.x && b.y < o.y + o.h && b.y + b.h > o.y);
   if (sheetOpen) boxes.push({ x: mw - 162, y: 8, w: 162, h: 56 });
-  const off = !phone && !editing && !send ? placed.filter((v) => { const x = X(v.r.pose!.x), y = Y(v.r.pose!.y); return x < 0 || x > mw || y < 0 || y > visH; }).length : 0;
+  const off = !(phone && sheetOn) && !editing && !send ? placed.filter((v) => { const x = X(v.r.pose!.x), y = Y(v.r.pose!.y); return x < 0 || x > mw || y < 0 || y > visH; }).length : 0;
   if (off) boxes.push({ x: 0, y: 8, w: 260, h: 56 });
   if (editing) boxes.push({ x: 0, y: 0, w: mw, h: 76 }, { x: 0, y: visH - 52, w: 460, h: 52 });
   const clusterW = canEdit ? 320 : 224;
@@ -412,7 +424,7 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
       const nameSize = at(36, 14), causeSize = at(30, 12);
       const name = `${v.unconfirmed ? "◆" : v.glyph} ${v.r.name}`;
       const cause = tagCause(v, ctx.now).toUpperCase();
-      const nw = name.length * 0.6 * nameSize + 0.9 * nameSize, cw = cause.length * 0.6 * causeSize + causeSize;
+      const nw = name.length * 0.63 * nameSize + 0.9 * nameSize, cw = cause.length * 0.63 * causeSize + causeSize + 4; // mono 0.6 em plus letter-spacing
       const w = nw + cw, h = nameSize * 1.5, gap = at(56, 20);
       const inside = (q: Box) => ({ ...q, x: Math.min(Math.max(8, q.x), Math.max(8, mw - q.w - 8)), y: Math.min(Math.max(8, q.y), Math.max(8, visH - q.h - 8)) });
       const tries = [[x - nw / 2 - 6, y - gap - h], [x - nw / 2 - 6, y + gap], [x + gap, y - h / 2], [x - gap - w, y - h / 2]].map(([a, b]) => inside({ x: a, y: b, w, h }));
@@ -626,7 +638,7 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
           )}
         </div>
       )}
-      {!editing && !send && !(phone && (drive || sheetOpen)) && (
+      {!editing && !send && !(phone && (drive || sheetOn)) && (
         <div className="mapmode" onPointerDown={stopEv} onPointerUp={stopEv}>
           <div className="segment" role="group" aria-label="Robots on the map" data-testid="map-mode">
             {(["exceptions", "all"] as const).map((m) => (

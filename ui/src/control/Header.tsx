@@ -282,12 +282,20 @@ export function StopAllBanner({ ctx }: { ctx: PanelContext }) {
     : `${run.done} of ${n} stopped. Not every robot confirmed.`;
   const failed = run.list.find(([, s]) => s === "no_reply" || s === "not_confirmed");
   const listening = ctx.robots.filter((v) => modeOf(v.r) === "listen" && !run.list.some(([name]) => name === v.r.name)).length;
+  // One chip per robot, as the design's fleet banner: ■ Stopped, ◆ NOT confirmed, or still waiting.
+  const chips = run.list.map(([name, s]) => (
+    <span key={name} className={`sachip ${CHIP[s].tone === "fault" ? "is-fault" : ""}`} data-robot={name} data-stop={s} data-testid="stop-all-chip">
+      <span className="mono strong">{name}</span>
+      <span className={`sachip__state tone-${CHIP[s].tone}`}>{CHIP[s].g}{CHIP[s].l}{s === "sent" && <Spinner />}</span>
+    </span>
+  ));
   if (run.settled && run.done === n) {
     // Done: one slim line. A ROS 2 robot stops without pausing, so say paused only if they all are.
     const paused = run.list.every(([name]) => ctx.state.fleet.find((r) => r.name === name)?.paused);
     return (
       <div className="sabanner sabanner--slim" role="status" data-testid="stop-all-banner">
         <span className="sabanner__body"><span className="sabanner__sq" />All stopped{paused ? " · robots paused" : ""}</span>
+        <span className="sabanner__chips">{chips}</span>
         {listening > 0 && <span className="sabanner__listen" data-testid="stop-all-listen">Listen robots were not included: Styri sends them nothing.</span>}
         <button type="button" className="btn-small" onClick={() => setDismissed(run.id)}>Dismiss</button>
       </div>
@@ -300,14 +308,7 @@ export function StopAllBanner({ ctx }: { ctx: PanelContext }) {
         <span className="sabanner__body">{title}</span>
         {run.settled && <button type="button" className="btn-small" onClick={() => setDismissed(run.id)}>Dismiss</button>}
       </div>
-      <div className="sabanner__chips">
-        {run.list.map(([name, s]) => (
-          <span key={name} className={`sachip ${CHIP[s].tone === "fault" ? "is-fault" : ""}`} data-robot={name} data-stop={s}>
-            <span className="mono strong">{name}</span>
-            <span className={`sachip__state tone-${CHIP[s].tone}`}>{CHIP[s].g}{CHIP[s].l}{s === "sent" && <Spinner />}</span>
-          </span>
-        ))}
-      </div>
+      <div className="sabanner__chips">{chips}</div>
       {failed && <span className="sabanner__alert">◆ {HARDWARE_STOP[failed[1]]}</span>}
       {listening > 0 && <span className="sabanner__listen" data-testid="stop-all-listen">Listen robots were not included: Styri sends them nothing.</span>}
     </div>
