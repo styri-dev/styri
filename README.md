@@ -5,7 +5,7 @@
 Styri — one offline operator panel for ROS 2 and VDA 5050 robots. See, send and stop a mixed fleet from any browser on site. No cloud, no account. Free for up to 3 robots.
 
 <p align="center">
-  <a href="https://styri.dev/video/styri-demo.mp4"><img src="docs/media/demo.gif" alt="Styri panel: send a robot on the map, drive it from the browser, use Operator stop on one robot, then hold Stop all until every robot confirms" width="800"></a>
+  <a href="https://styri.dev/video/styri-demo.mp4"><img src="docs/media/panel-map-v4.png" alt="The Styri panel's Map: one ROS 2 robot and two VDA 5050 vehicles on the site map, all OK, with amr-01's card open: Operator stop, Send to…, Drive, its task, battery and speed" width="800"></a>
 </p>
 <p align="center"><sub><a href="https://styri.dev/video/styri-demo.mp4">Watch the 1-minute demo with sound.</a> Simulated robots and site shown.</sub></p>
 
@@ -28,6 +28,8 @@ cd examples/mixed-fleet && docker compose up
 ```
 
 The first run builds the simulated robots, which takes a few minutes. Open **http://localhost:8080** and log in with `styri-demo`. `docker compose down -v` resets the demo, map edits included.
+
+<p align="center"><img src="docs/media/quickstart-fleet-v4.png" alt="Fleet in the mixed-fleet demo: amr-01 (ROS 2), agv-07 and agv-08 (VDA 5050), each OK, in control mode, with speed, voltage and battery" width="800"></p>
 
 **On a Mac?** Run Styri on the robot or any Linux machine on its network, and open the panel from any browser, Mac included. Docker on macOS can't see a robot on another machine, but the mixed-fleet demo runs there too.
 

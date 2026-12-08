@@ -116,7 +116,7 @@ function WhyWaiting({ ctx, held }: { ctx: PanelContext; held: string }) {
     <div className="ccause" data-testid="why-waiting">
       <span className="microlabel">Why it's waiting</span>
       <span className="ccause__lead">Waiting behind <span className="mono">{held}</span>: it stopped. Look at <span className="mono">{held}</span> first.</span>
-      <button type="button" className="linksm" style={{ alignSelf: "flex-start" }} onClick={() => ctx.ui.select(held)}>◆ Show {held}</button>
+      <button type="button" className="linksm" style={{ alignSelf: "flex-start" }} onClick={() => ctx.ui.select(held)}>◆ Show <span className="keepcase">{held}</span></button>
     </div>
   );
 }

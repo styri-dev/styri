@@ -16,6 +16,7 @@ import json
 import logging
 import os
 import time
+from pathlib import Path
 from dataclasses import dataclass, field
 from http import HTTPStatus
 from typing import Awaitable, Callable
@@ -152,7 +153,9 @@ class BridgeServer:
         self.on_fleet: list[Callable[[], None]] = []  # before each fleet message
         self.on_fleet_built: list[Callable[[dict], None]] = []  # each fleet message, once built
         self.stop_all_run: dict | None = None  # the last Stop all, while it's worth showing
-        self.holds = Holds()  # who is waiting behind whom, live
+        # Who is waiting behind whom, live. Kept next to the audit log, so it outlasts a restart.
+        kept = Path(cfg.audit_db).with_name("holds.json") if cfg.audit_db and cfg.audit_db != ":memory:" else None
+        self.holds = Holds(kept if kept is not None and kept.parent.is_dir() else None)
         self.background: list[Callable[[], Awaitable[None]]] = []
         self.on_shutdown: list[Callable[[], None]] = []
         # What's running, as the log and Activity name it. An extension that ships its own version (Styri Pro)

@@ -225,7 +225,7 @@ export function RobotPage({ ctx, name, back }: { ctx: PanelContext; name: string
         <div className="detail__top">
           <nav className="detail__crumb" aria-label="Breadcrumb">
             <button type="button" className="btn-back" onClick={() => ctx.go(back === "map" ? "map" : "fleet", undefined, ui.drive)}>← {backTo}</button>
-            <span>/ Robots / {r.name}</span>
+            <span>/ Robots / <span className="keepcase">{r.name}</span></span>
           </nav>
           <div className="detail__head">
             <h1 className="detail__name">{r.name}</h1>

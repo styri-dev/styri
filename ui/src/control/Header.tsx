@@ -143,15 +143,16 @@ function summary(ctx: PanelContext) {
   const shown = ctx.noRobots ? [] : robots;
   // v4: the same counts as Fleet's summary. A robot waiting behind another is a warning.
   const held = 0;
-  const f = count(["fault"]), w = count(["warn"]), s = count(["stale", "offline"]), wait = count(["waiting"]);
+  const f = count(["fault"]), w = count(["warn"]), s = count(["stale"]), off = count(["offline"]), wait = count(["waiting"]);
   void shown;
   const out = [{ t: `${n} robot${n === 1 ? "" : "s"}`, ts: `${n} robot${n === 1 ? "" : "s"}`, g: "", tone: "text-1" }];
   if (f) out.push({ t: `${f} fault`, ts: `${f} fault`, g: "◆", tone: "fault" });
   if (w) out.push({ t: `${w} warning${w > 1 ? "s" : ""}`, ts: `${w} warn`, g: "▲", tone: "warn" });
   if (held) out.push({ t: `${held} waiting behind another`, ts: `${held} waiting`, g: "▲", tone: "warn" });
   if (s) out.push({ t: `${s} stale`, ts: `${s} stale`, g: "◌", tone: "text-3" });
+  if (off) out.push({ t: `${off} offline`, ts: `${off} offline`, g: "⊘", tone: "text-3" });
   if (wait) out.push({ t: `${wait} no data yet`, ts: `${wait} no data`, g: "◌", tone: "text-3" });
-  if (!f && !w && !held && !s && !wait && n && !phone) out.push({ t: "all OK", ts: "all OK", g: "●", tone: "ok" });
+  if (!f && !w && !held && !s && !off && !wait && n && !phone) out.push({ t: "all OK", ts: "all OK", g: "●", tone: "ok" });
   return out;
 }
 

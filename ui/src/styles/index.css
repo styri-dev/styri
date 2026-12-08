@@ -62,6 +62,8 @@ p { margin: 0; }
 .tone-warn, .v-warn { color: var(--warn-fg); }
 .tone-fault, .v-fault { color: var(--fault-fg); }
 .v-stale, .v-offline, .v-waiting { color: var(--text-3); }
+/* A robot name keeps its own case ("agv-102"), even inside an uppercase label. */
+.keepcase { text-transform: none; }
 .microlabel { font-family: var(--font-mono); font-size: var(--fs-label); font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-3); }
 .microlabel--sm { font-size: 11px; }
 .microlabel--lg { font-size: 13px; }
@@ -427,7 +429,7 @@ p { margin: 0; }
 .maplabel { position: absolute; display: flex; align-items: center; white-space: nowrap; border-radius: 0; border: 1px solid transparent; font-family: var(--font-mono); font-size: 12px; pointer-events: none; }
 .mapseg { position: absolute; display: flex; align-items: stretch; white-space: nowrap; font-family: var(--font-mono); font-weight: 600; letter-spacing: 0.02em; pointer-events: none; line-height: 1; }
 .mapseg__name { display: flex; align-items: center; gap: 0.45em; padding: 0 0.42em; }
-.mapseg__cause { display: flex; align-items: center; padding: 0 0.5em; border: 2px solid; border-left: 0; text-transform: uppercase; }
+.mapseg__cause { display: flex; align-items: center; padding: 0 0.5em; border: 2px solid; border-left: 0; }
 .mapseg--fault .mapseg__name { background: var(--fault); color: var(--on-fault); }
 .mapseg--fault .mapseg__cause { background: var(--fault-bg); border-color: var(--fault); color: var(--fault-ink); }
 .mapseg--warn .mapseg__name { background: var(--warn-solid); color: var(--on-warn); }

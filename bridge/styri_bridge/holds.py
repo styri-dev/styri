@@ -6,14 +6,28 @@ WAIT_AT_LEAST seconds, while robot A, which was moving, has stopped (a fault, an
 stop, a pause, or no data from it). B is then "waiting behind A". It's shown in amber on Fleet and
 Map; the robot's own verdict doesn't change.
 
+Which robots stopped, and when, is kept in a small file, so a restart of Styri doesn't forget them:
+a robot still stopped when it reports again after the restart keeps its place as the first to stop,
+and a robot that stops later isn't named in its place.
+
 The flight recorder in Styri Pilot works out the same thing after the fact, from its frames.
 """
 
 from __future__ import annotations
 
+import json
+import logging
+import os
+import time
+from pathlib import Path
+from typing import Callable
+
+logger = logging.getLogger(__name__)
+
 WAIT_AT_LEAST = 3.0    # s: standing still this long with a task to do, after another robot stopped
 MOVING_BEFORE = 10.0   # s: a robot that stopped counts as stopped only if it was moving this soon before
 STOPS = ("sent", "stopped", "no_reply", "not_confirmed", "cant_confirm")
+REMEMBER = 3600.0      # s: a stop older than this, kept from before a restart, is forgotten
 
 
 def stopped_why(r: dict) -> str | None:
@@ -42,17 +56,30 @@ def waiting(r: dict) -> bool:
 
 
 class Holds:
-    def __init__(self):
+    def __init__(self, path: str | Path | None = None, wall: Callable[[], float] = time.time):
         self.moved_at: dict[str, float] = {}
         self.stopped_at: dict[str, float] = {}   # robots stopped after moving: since when
         self.waiting_at: dict[str, float] = {}
+        self.path = Path(path) if path else None
+        self.wall = wall
+        self.kept = self._load()                 # from before a restart: robot -> when it stopped (wall clock)
+        self._saved: dict[str, float] = {}
 
     def update(self, robots: list[dict], now: float) -> None:
         """Sets each robot's `waiting_behind`: the name of the robot it's waiting behind, or None."""
+        offset = self.wall() - now
         for r in robots:
             name = r["name"]
-            if stopped_why(r) is None:
+            # A stop kept from before a restart lasts until the robot moves: right after the restart, a
+            # vehicle can look healthy for a moment before its errors come in.
+            if moving(r) or self.wall() - self.kept.get(name, 1e18) > REMEMBER:
+                self.kept.pop(name, None)
+            why = stopped_why(r)
+            if why is None:
                 self.stopped_at.pop(name, None)
+            elif name not in self.stopped_at and name in self.kept and why != "no data":
+                # Still stopped since before the restart, as it says itself (not just quiet while Styri starts).
+                self.stopped_at[name] = self.kept.pop(name) - offset
             elif name not in self.stopped_at and now - self.moved_at.get(name, -1e9) <= MOVING_BEFORE:
                 self.stopped_at[name] = now
             if moving(r):
@@ -73,3 +100,27 @@ class Holds:
         for d in (self.moved_at, self.stopped_at, self.waiting_at):
             for gone in set(d) - names:
                 del d[gone]
+        self._save({name: round(at + offset, 3) for name, at in self.stopped_at.items()} | self.kept)
+
+    def _load(self) -> dict[str, float]:
+        if self.path is None or not self.path.exists():
+            return {}
+        try:
+            data = json.loads(self.path.read_text())
+            return {str(k): float(v) for k, v in data.items()} if isinstance(data, dict) else {}
+        except (OSError, ValueError, TypeError) as exc:
+            logger.warning("can't read %s, starting without it: %s", self.path, exc)
+            return {}
+
+    def _save(self, stopped: dict[str, float]) -> None:
+        """Written only when it changes: which robots are stopped, and since when."""
+        if self.path is None or stopped == self._saved:
+            return
+        try:
+            tmp = self.path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(stopped))
+            os.replace(tmp, self.path)
+            self._saved = stopped
+        except OSError as exc:
+            logger.warning("can't write %s: %s", self.path, exc)
+            self.path = None  # once: the panel goes on without it

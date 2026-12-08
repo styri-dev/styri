@@ -165,6 +165,15 @@ that isn't in `styri.yaml`.
   joystick, `nav2_action` for waypoints and Cancel, and `pause_topic` for Pause. A VDA 5050 factsheet can rule actions out.
 - **Joystick or waypoints off.** The robot's data is STALE. Operator stop stays.
 - **Nav2 isn't answering.** `styri check` shows whether the action server is up.
+- **Styri is listed as a publisher on a Listen robot's `cmd_vel`.** Expected. With
+  control on, Styri sets up its ROS 2 publishers for every robot that has `cmd_vel`,
+  `pause_topic` or `nav2_action` configured, whatever its mode, so `ros2 topic info`
+  lists it. It publishes nothing to a robot in Listen: the bridge refuses every
+  command for a Listen robot in the command service, the ROS 2 sender and the
+  VDA 5050 client. The one exception is a single zero-velocity message if the robot
+  was being driven at the moment it was switched to Listen, so the joystick lets go.
+  To check, watch `ros2 topic echo` on that topic while the robot is in Listen:
+  nothing arrives from Styri.
 
 ## The panel says "Lost connection to bridge"
 

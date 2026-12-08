@@ -161,8 +161,9 @@ export function SiteMap({ ctx }: { ctx: PanelContext }) {
 
 // A tag's cause in a few words: the robot's own error type, spelled out, and how long it has shown.
 const firstSeen = new Map<string, { key: string; at: number }>();
+/** The cause half of a map tag, in capitals, except robot names: those keep their own case. */
 function tagCause(v: RobotView, now: number): string {
-  if (v.held) return `Waiting behind ${v.held}`;
+  if (v.held) return `WAITING BEHIND ${v.held}`;
   const err = v.r.errors.find((e) => e.level === "FATAL") ?? v.r.errors[0];
   const words = err ? err.type.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").toLowerCase()
     : (v.listVerdict.split(/[:.—]/)[0] ?? "").trim();
@@ -170,7 +171,7 @@ function tagCause(v: RobotView, now: number): string {
   const seen = firstSeen.get(v.r.name);
   if (!seen || seen.key !== what) firstSeen.set(v.r.name, { key: what, at: now });
   const mins = Math.floor((now - firstSeen.get(v.r.name)!.at) / 60000);
-  return mins >= 1 ? `${what} · ${mins} min` : what;
+  return (mins >= 1 ? `${what} · ${mins} min` : what).toUpperCase();
 }
 
 function MapPane({ ctx }: { ctx: PanelContext }) {
@@ -423,7 +424,7 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
       const tone = v.unconfirmed || v.key === "fault" ? "fault" : "warn";
       const nameSize = at(36, 14), causeSize = at(30, 12);
       const name = `${v.unconfirmed ? "◆" : v.glyph} ${v.r.name}`;
-      const cause = tagCause(v, ctx.now).toUpperCase();
+      const cause = tagCause(v, ctx.now);
       const nw = name.length * 0.63 * nameSize + 0.9 * nameSize, cw = cause.length * 0.63 * causeSize + causeSize + 4; // mono 0.6 em plus letter-spacing
       const w = nw + cw, h = nameSize * 1.5, gap = at(56, 20);
       const inside = (q: Box) => ({ ...q, x: Math.min(Math.max(8, q.x), Math.max(8, mw - q.w - 8)), y: Math.min(Math.max(8, q.y), Math.max(8, visH - q.h - 8)) });
@@ -664,7 +665,7 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
           {picking ? (
             <>
               <div className="confirm__text">
-                <span className="confirm__kicker">SEND {sel.name.toUpperCase()}{send.stops?.length ? ` · STOP ${send.stops.length + 1}` : ""}</span>
+                <span className="confirm__kicker">SEND {sel.name}{send.stops?.length ? ` · STOP ${send.stops.length + 1}` : ""}</span>
                 <span className="confirm__pick">{send.stops?.length ? "Tap the next stop" : sel.protocol === "ros2" ? "Tap a point on the map" : "Tap a node. Taps snap to the nearest node."}</span>
               </div>
               {send.stops?.length ? <button type="button" className="btn-outline" onClick={backStop}>Back</button> : null}
