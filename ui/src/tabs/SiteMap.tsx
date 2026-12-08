@@ -1,8 +1,7 @@
 import { type CSSProperties, type PointerEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PanelContext, SendPlan, SendStop } from "../App";
 import type { GraphNode, RobotModel } from "../bridge";
-import { ModeBadge, MODE_LETTER, MODE_WORD, modeOf } from "../control/Mode";
-import { FleetFilter, NoneShown, useFiltered } from "../control/FleetFilter";
+import { MODE_LETTER, MODE_WORD, modeOf } from "../control/Mode";
 import { nodeName, PROTOCOL, type RobotView, type VerdictKey } from "../view";
 import { addEdge, addNode, findRoute, type Graph, moveNode, removeEdge, removeNode } from "./graphEdit";
 
@@ -18,11 +17,14 @@ const MARGIN = 1.5; // metres around what's drawn
 const PHONE_MIN_SCALE = 10; // pixels per metre
 const GRAPH_CHANGED = "The graph changed since you opened it. Reload.";
 
-const FILL: Record<VerdictKey, string> = { ok: "var(--ok-500)", warn: "var(--caution-500)", fault: "var(--stop-500)", stale: "var(--bg)", offline: "var(--g-600)", waiting: "var(--bg)" };
+// The calm floor (M4): normal robots are quiet grey shapes; colour only for a fault or a warning.
+const FILL: Record<VerdictKey, string> = { ok: "var(--quiet)", warn: "var(--warn)", fault: "var(--fault)", stale: "var(--map-floor)", offline: "var(--stale)", waiting: "var(--map-floor)" };
+const UNITS = 1600; // the design's map units across the floor: tag and footprint sizes are set in these
 
 interface Bounds { x0: number; y0: number; x1: number; y1: number }
 interface Box { x: number; y: number; w: number; h: number }
-interface Label extends Box { text: string; color: string; bg: string; border: string; weight: number; pad: number; opacity: number; z: number }
+interface Label extends Box { text: string; color: string; bg: string; border: string; weight: number; pad: number; opacity: number; z: number; size: number }
+interface Tag extends Box { name: string; cause: string; tone: "fault" | "warn"; nameSize: number; causeSize: number; nw: number; rx: number; ry: number; sel: boolean; opacity: number }
 
 function nearest(nodes: GraphNode[], x: number, y: number): GraphNode | undefined {
   return nodes.reduce<GraphNode | undefined>((best, n) =>
@@ -45,28 +47,74 @@ function boundsOf(nodes: GraphNode[], robots: RobotModel[], bg: { scale: number;
   return b;
 }
 
-/** The marker: shape is the protocol, colour the verdict, a separate arrow the heading. */
-export function Marker({ protocol, kind, selected, unconfirmed, outline, size = 56, heading = 0 }: {
-  protocol: "ros2" | "vda5050"; kind: VerdictKey; selected?: boolean; unconfirmed?: boolean; outline?: boolean; size?: number; heading?: number;
+/** A robot's footprint: a rounded box with a nose for its heading. Colour is the verdict; the selected one is ink
+ *  with an accent ring. `w` is the footprint's length in pixels. */
+export function Marker({ kind, selected, unconfirmed, outline, w = 30, heading = 0, size = 56 }: {
+  protocol?: "ros2" | "vda5050"; kind: VerdictKey; selected?: boolean; unconfirmed?: boolean; outline?: boolean; w?: number; heading?: number; size?: number;
 }) {
-  const ros = protocol === "ros2", ghost = kind === "stale" || kind === "waiting", off = kind === "offline";
-  const vfill = FILL[kind];
-  const fill = outline || ghost ? "var(--bg)" : unconfirmed ? "var(--stop-500)" : vfill;
-  const stroke = ghost ? "var(--g-500)" : outline ? vfill : "var(--bg)";
-  const sw = ghost ? 2 : outline ? 3 : 2;
-  const dash = ghost ? "3 3" : undefined;
-  const ring = selected ? "var(--accent)" : unconfirmed ? "var(--stop-500)" : null;
-  const arrow = ghost || off ? "var(--g-500)" : vfill;
+  const ghost = kind === "stale" || kind === "waiting";
+  const h = w * 0.625, rx = w / 8;
+  const fill = unconfirmed ? "var(--fault)" : selected && !ghost ? "var(--ink)" : outline ? "var(--map-floor)" : FILL[kind];
+  const stroke = ghost ? "var(--quiet)" : outline ? FILL[kind] : "none";
+  const nose = ghost || outline ? "var(--quiet)" : "var(--map-floor)";
+  const ring = selected ? "var(--accent)" : unconfirmed ? "var(--fault)" : null;
+  const box = Math.max(size, w * 2);
   return (
-    <svg className="marker__svg" width={size} height={size} viewBox="-28 -28 56 56">
+    <svg className="marker__svg" width={box} height={box} viewBox={`${-box / 2} ${-box / 2} ${box} ${box}`} style={{ left: (size - box) / 2, top: (size - box) / 2 }}>
+      {ring && <circle r={w * 0.92} fill="none" stroke={ring} strokeWidth={Math.max(2, w / 12)} />}
       <g transform={`rotate(${heading})`}>
-        {ring && (ros ? <circle r={21} fill="none" stroke={ring} strokeWidth={3} /> : <rect x={-21} y={-16} width={42} height={32} rx={9} fill="none" stroke={ring} strokeWidth={3} />)}
-        <path d={ros ? "M17,-6 L26,0 L17,6 Z" : "M19,-6 L28,0 L19,6 Z"} fill={arrow} />
-        {ros ? <circle r={13} fill={fill} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
-          : <rect x={-16} y={-11} width={32} height={22} rx={5} fill={fill} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />}
+        <rect x={-w / 2} y={-h / 2} width={w} height={h} rx={rx} fill={fill} stroke={stroke} strokeWidth={ghost || outline ? 2 : 0} strokeDasharray={ghost ? "3 3" : undefined} />
+        <path d={`M${w * 0.21} ${-h * 0.27} L${w * 0.42} 0 L${w * 0.21} ${h * 0.27} Z`} fill={nose} />
       </g>
     </svg>
   );
+}
+
+/** A floor drawing that is SVG, redrawn in the map's own greys: only shapes and text, nothing that runs or loads. */
+const SHAPES = new Set(["g", "rect", "line", "polyline", "polygon", "path", "circle", "ellipse", "text", "tspan"]);
+const ATTRS = new Set(["x", "y", "width", "height", "x1", "y1", "x2", "y2", "points", "d", "cx", "cy", "r", "rx", "ry", "fill", "stroke",
+  "stroke-width", "stroke-linecap", "stroke-linejoin", "stroke-dasharray", "opacity", "fill-opacity", "stroke-opacity", "transform",
+  "font-size", "letter-spacing", "text-anchor", "dominant-baseline"]);
+function tone(colour: string, text: boolean): string {
+  const c = colour.trim().toLowerCase();
+  if (!c || c === "none" || c === "transparent") return "none";
+  if (text) return "var(--text-3)";
+  const m = c.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/);
+  if (!m) return "var(--map-wall)";
+  const hex = m[1].length === 3 ? m[1].split("").map((d) => d + d).join("") : m[1];
+  const [r, g, b] = [0, 2, 4].map((k) => parseInt(hex.slice(k, k + 2), 16) / 255);
+  const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return lum > 0.96 ? "var(--map-floor)" : lum > 0.8 ? "var(--map-rack)" : lum > 0.4 ? "var(--map-wall)" : "var(--text-3)";
+}
+export function floorMarkup(svgText: string): { viewBox: string; body: string; width: number } | null {
+  const doc = new DOMParser().parseFromString(svgText, "image/svg+xml");
+  const root = doc.documentElement;
+  if (root.nodeName !== "svg" || doc.querySelector("parsererror")) return null;
+  const vb = (root.getAttribute("viewBox") ?? `0 0 ${root.getAttribute("width") ?? 0} ${root.getAttribute("height") ?? 0}`).split(/[\s,]+/).map(Number);
+  if (vb.length !== 4 || vb.some((n) => !Number.isFinite(n)) || vb[2] <= 0) return null;
+  const label = (22 * vb[2]) / UNITS; // floor labels: 22 map units
+  const out = document.implementation.createDocument("http://www.w3.org/2000/svg", "g", null);
+  const copy = (from: Element, to: Element) => {
+    for (const child of Array.from(from.children)) {
+      const name = child.localName;
+      if (!SHAPES.has(name)) continue;
+      const text = name === "text" || name === "tspan";
+      const el = out.createElementNS("http://www.w3.org/2000/svg", name);
+      for (const a of Array.from(child.attributes)) {
+        if (!ATTRS.has(a.name)) continue;
+        const v = a.name === "fill" || a.name === "stroke" ? tone(a.value, text) : a.value;
+        if (/url\(|javascript:/i.test(v)) continue;
+        el.setAttribute(a.name, v);
+      }
+      if (text) { el.setAttribute("font-size", String(label)); el.setAttribute("fill", "var(--text-3)"); }
+      if (name === "rect" && el.getAttribute("fill") === "var(--map-rack)") { el.setAttribute("stroke", "var(--map-rack-line)"); el.setAttribute("stroke-width", String(vb[2] / 1000)); }
+      if (text && !child.children.length) el.textContent = child.textContent;
+      else copy(child, el);
+      to.appendChild(el);
+    }
+  };
+  copy(root, out.documentElement);
+  return { viewBox: vb.join(" "), body: new XMLSerializer().serializeToString(out.documentElement).replace(/^<g[^>]*>|<\/g>$/g, ""), width: vb[2] };
 }
 
 const KEY: { protocol: "ros2" | "vda5050"; kind: VerdictKey; label: string; inner?: string; outline?: boolean }[] = [
@@ -100,36 +148,29 @@ function NoMap({ ctx }: { ctx: PanelContext }) {
   );
 }
 
-function FleetList({ ctx }: { ctx: PanelContext }) {
-  const n = ctx.robots.length;
-  const robots = useFiltered(ctx);
-  return (
-    <div className="mapside" data-testid="map-fleet">
-      <span className="microlabel mapside__title">FLEET · {n} ROBOT{n === 1 ? "" : "S"}</span>
-      {n > 1 && <FleetFilter ctx={ctx} compact />}
-      {robots.length === 0 && n > 0 && <NoneShown />}
-      {robots.map((v) => (
-        <button key={v.r.name} type="button" className={`mapside__row ${ctx.ui.sel === v.r.name ? "is-on" : ""}`} data-pick={v.r.name} onClick={() => ctx.ui.select(v.r.name)}>
-          <span className={`mono mapside__glyph v-${v.key}`}>{v.glyph}</span>
-          <span className={`flist__two ${v.dim ? "is-dim" : ""}`}>
-            <span className="flist__idline"><span className="mono flist__id">{v.r.name}</span><ModeBadge r={v.r} size="sm" />{v.paused && <span className="flist__paused" title={v.pausedText?.long} data-testid="paused">❚❚ Paused</span>}</span>
-            <span className={`flist__side ellipsis ${v.sideTone === "text-2" ? "text-2" : `v-${v.sideTone}`}`}>{v.side}</span>
-          </span>
-          <span className={`mono flist__bat ${v.dim ? "is-dim" : ""} ${v.batteryLow ? "tone-warn" : ""}`}>{v.battery} %</span>
-        </button>
-      ))}
-    </div>
-  );
-}
+let shownMode: "exceptions" | "all" = "exceptions"; // stays as you move between pages
 
 export function SiteMap({ ctx }: { ctx: PanelContext }) {
   if (!ctx.hasMap) return <NoMap ctx={ctx} />;
   return (
     <div className="mapview">
-      {ctx.wide && <FleetList ctx={ctx} />}
       <MapPane ctx={ctx} />
     </div>
   );
+}
+
+// A tag's cause in a few words: the robot's own error type, spelled out, and how long it has shown.
+const firstSeen = new Map<string, { key: string; at: number }>();
+function tagCause(v: RobotView, now: number): string {
+  if (v.held) return `Waiting behind ${v.held}`;
+  const err = v.r.errors.find((e) => e.level === "FATAL") ?? v.r.errors[0];
+  const words = err ? err.type.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").toLowerCase()
+    : (v.listVerdict.split(/[:.—]/)[0] ?? "").trim();
+  const what = words.length > 32 ? `${words.slice(0, 31)}…` : words;
+  const seen = firstSeen.get(v.r.name);
+  if (!seen || seen.key !== what) firstSeen.set(v.r.name, { key: what, at: now });
+  const mins = Math.floor((now - firstSeen.get(v.r.name)!.at) / 60000);
+  return mins >= 1 ? `${what} · ${mins} min` : what;
 }
 
 function MapPane({ ctx }: { ctx: PanelContext }) {
@@ -144,6 +185,9 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
   const [pan, setPan] = useState<[number, number]>([0, 0]);
   const [fitAll, setFitAll] = useState(false);
   const [keyOpen, setKeyOpen] = useState(false);
+  const [mode, setMode] = useState<"exceptions" | "all">(() => shownMode);
+  const pickMode = (m: "exceptions" | "all") => { shownMode = m; setMode(m); };
+  const [floor, setFloor] = useState<{ url: string; viewBox: string; body: string } | null>(null);
   const [size, setSize] = useState<[number, number]>(); // the background's pixels
   const [pane, setPane] = useState<[number, number]>([700, 500]);
   const paneRef = useRef<HTMLDivElement>(null);
@@ -170,6 +214,16 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
     const probe = new Image();
     probe.onload = () => setSize([probe.width, probe.height]);
     probe.src = bg.url;
+    // An SVG floor is drawn in the map's own greys, in both themes. Anything else is shown as the image it is.
+    let gone = false;
+    fetch(bg.url, { cache: "force-cache" })
+      .then((res) => (res.ok && (res.headers.get("content-type") ?? "").includes("svg") ? res.text() : null))
+      .then((text) => {
+        const m = text ? floorMarkup(text) : null;
+        if (!gone) setFloor(m ? { url: bg.url, viewBox: m.viewBox, body: m.body } : null);
+      })
+      .catch(() => { if (!gone) setFloor(null); });
+    return () => { gone = true; };
   }, [bg]);
 
   const editing = !!draft;
@@ -184,11 +238,14 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
   // The fit: cover and centre on the selection, or the whole floor. Same rules as the design's.
   const B = frozen.current ?? boundsOf(nodes, models, bg, size);
   const bw = B.x1 - B.x0, bh = B.y1 - B.y0;
-  const fit = Math.max(1, phone || fitAll ? Math.min((mw - 32) / bw, (visH - 24) / bh) : Math.max((mw - 16) / bw, (visH - 16) / bh));
+  // The whole floor, clear of the controls at the top and the scale at the bottom. Fit all does the same after a zoom.
+  const padT = phone ? 60 : 72, padB = phone ? 12 : 40;
+  const fit = Math.max(1, phone ? Math.min((mw - 32) / bw, (visH - 24) / bh) : Math.min((mw - 40) / bw, (visH - padT - padB) / bh));
+  void fitAll;
   const sc = (phone ? Math.max(fit, PHONE_MIN_SCALE) : fit) * zoom;
   const focusP = sel?.pose ?? { x: (B.x0 + B.x1) / 2, y: (B.y0 + B.y1) / 2 };
   let ox = (mw - bw * sc) / 2 - B.x0 * sc;
-  let oy = (visH - bh * sc) / 2 + B.y1 * sc;
+  let oy = (phone ? (visH - bh * sc) / 2 : padT + (visH - padT - padB - bh * sc) / 2) + B.y1 * sc;
   // Following a robot stops at the floor's edge, unless the robot itself has gone past it.
   const F = drive || sheetOpen ? { x0: Math.min(B.x0, focusP.x), y0: Math.min(B.y0, focusP.y), x1: Math.max(B.x1, focusP.x), y1: Math.max(B.y1, focusP.y) } : B;
   if ((F.x1 - F.x0) * sc > mw - 16) ox = Math.min(16 - F.x0 * sc, Math.max(mw - 16 - F.x1 * sc, mw / 2 - focusP.x * sc));
@@ -333,29 +390,59 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
   if (mapTools) boxes.push({ x: mw - 12 - clusterW, y: 8, w: clusterW + 12, h: 56 });
   if (mapTools && keyOpen) boxes.push({ x: mw - 312, y: 60, w: 312, h: 180 });
 
-  const order = [...placed].sort((a, b) => Number(b.r.name === ui.sel) - Number(a.r.name === ui.sel) || Number(b.key !== "ok") - Number(a.key !== "ok"));
-  order.forEach((v) => boxes.push({ x: X(v.r.pose!.x) - 16, y: Y(v.r.pose!.y) - 16, w: 32, h: 32 }));
+  // Sizes in the design's map units (1600 across the floor), so tags read the same on a tablet and a wall screen.
+  const floorW = bg && size ? size[0] * bg.scale : bw;
+  const u = (floorW / UNITS) * sc; // pixels per map unit
+  const fpW = Math.max(phone ? 22 : 24, 48 * u); // a footprint's length
+  const at = (units: number, min: number) => Math.max(min, units * u);
+  const exception = (v: RobotView) => v.unconfirmed || v.key === "fault" || v.key === "warn";
+  const chipped = (v: RobotView) => mode === "all" || v.r.name === ui.sel || v.key === "stale" || v.key === "offline" || v.key === "waiting" || v.driven;
+  if (!editing && !send) boxes.push(phone ? { x: 0, y: visH - 92, w: 240, h: 92 } : { x: 0, y: 0, w: 260, h: 64 }); // Exceptions / All robots
+
+  const order = [...placed].sort((a, b) => Number(b.r.name === ui.sel) - Number(a.r.name === ui.sel) || Number(exception(b)) - Number(exception(a)));
+  order.forEach((v) => boxes.push({ x: X(v.r.pose!.x) - fpW / 2, y: Y(v.r.pose!.y) - fpW / 2, w: fpW, h: fpW }));
   const labels: Label[] = [];
+  const tags: Tag[] = [];
   const staleAge = (v: RobotView) => (v.r.last_seen ? ` · ${Math.round(ctx.now / 1000 - v.r.last_seen)} s` : "");
   order.forEach((v) => {
     const x = X(v.r.pose!.x), y = Y(v.r.pose!.y), mine = v.r.name === ui.sel;
-    const text = (v.key === "ok" && !v.unconfirmed ? "" : `${v.glyph} `) + v.r.name + (v.driven ? ` · ${v.r.driver}` : "") + (v.key === "stale" ? staleAge(v) : "");
-    const w = text.length * 7.3 + 14, h = 20;
-    const tries = [[x - w / 2, y + 20], [x - w / 2, y - 20 - h], [x + 20, y - h / 2], [x - 20 - w, y - h / 2]].map(([a, b]) => ({ x: a, y: b, w, h }));
+    if (exception(v) && !editing) {
+      // A segmented tag on a leader line: ◆ name | CAUSE. The largest text on the map.
+      const tone = v.unconfirmed || v.key === "fault" ? "fault" : "warn";
+      const nameSize = at(36, 14), causeSize = at(30, 12);
+      const name = `${v.unconfirmed ? "◆" : v.glyph} ${v.r.name}`;
+      const cause = tagCause(v, ctx.now).toUpperCase();
+      const nw = name.length * 0.6 * nameSize + 0.9 * nameSize, cw = cause.length * 0.6 * causeSize + causeSize;
+      const w = nw + cw, h = nameSize * 1.5, gap = at(56, 20);
+      const inside = (q: Box) => ({ ...q, x: Math.min(Math.max(8, q.x), Math.max(8, mw - q.w - 8)), y: Math.min(Math.max(8, q.y), Math.max(8, visH - q.h - 8)) });
+      const tries = [[x - nw / 2 - 6, y - gap - h], [x - nw / 2 - 6, y + gap], [x + gap, y - h / 2], [x - gap - w, y - h / 2]].map(([a, b]) => inside({ x: a, y: b, w, h }));
+      const b = tries.find((q) => !hit(q)) ?? tries[0];
+      boxes.push(b);
+      tags.push({ ...b, name, cause, tone, nameSize, causeSize, nw, rx: x, ry: y, sel: mine, opacity: focus && !mine ? 0.75 : 1 });
+      return;
+    }
+    if (!chipped(v)) return;
+    const text = (v.key === "ok" ? "" : `${v.glyph} `) + v.r.name + (v.driven ? ` · ${v.r.driver}` : "") + (v.key === "stale" ? staleAge(v) : "");
+    const fs = at(26, 11);
+    const w = text.length * 0.6 * fs + 14, h = fs * 1.7, off = fpW * 0.7;
+    const tries = [[x - w / 2, y + off], [x - w / 2, y - off - h], [x + off, y - h / 2], [x - off - w, y - h / 2]].map(([a, b]) => ({ x: a, y: b, w, h }));
     const b = tries.find((q) => !hit(q)) ?? tries[0];
     boxes.push(b);
-    labels.push({ ...b, text, color: v.unconfirmed ? "var(--fault-fg)" : v.key === "ok" ? "var(--text-1)" : `var(--${v.key === "warn" ? "warn-fg" : v.key === "fault" ? "fault-fg" : "text-3"})`,
-      bg: "var(--bg)", border: mine ? "var(--accent)" : "var(--line-strong)", weight: 600, pad: 6, opacity: focus && !mine ? 0.5 : 1, z: mine ? 5 : 3 });
+    labels.push({ ...b, text, color: v.key === "ok" ? "var(--ink)" : "var(--text-3)", bg: "var(--surface)", border: mine ? "var(--accent)" : "var(--line)",
+      weight: 500, pad: 6, opacity: focus && !mine ? 0.6 : 1, z: mine ? 5 : 3, size: fs });
   });
-  nodes.forEach((n) => boxes.push({ x: X(n.x) - 5, y: Y(n.y) - 5, w: 10, h: 10 }));
-  nodes.forEach((n) => {
-    const a = X(n.x), b = Y(n.y), text = n.name ?? n.id, w = text.length * 7.3 + 6, h = 16;
-    const tries = [[a + 7, b - 7 - h], [a + 7, b + 5], [a - 7 - w, b - 7 - h], [a - 7 - w, b + 5]].map(([q, r]) => ({ x: q, y: r, w, h }));
-    const box = tries.find((q) => !hit(q) && q.x > 4 && q.x + q.w < mw - 4 && q.y > 4 && q.y + q.h < visH - 4);
-    if (!box) return;
-    boxes.push(box);
-    labels.push({ ...box, text, color: "var(--text-2)", bg: "var(--map-floor)", border: "transparent", weight: 500, pad: 3, opacity: focus ? 0.6 : 1, z: 1 });
-  });
+  // Node names only when they matter: picking a stop, or editing the graph.
+  if (send || editing) {
+    nodes.forEach((n) => boxes.push({ x: X(n.x) - 5, y: Y(n.y) - 5, w: 10, h: 10 }));
+    nodes.forEach((n) => {
+      const a = X(n.x), b = Y(n.y), text = n.name ?? n.id, fs = at(22, 11), w = text.length * 0.6 * fs + 6, h = fs * 1.4;
+      const tries = [[a + 7, b - 7 - h], [a + 7, b + 5], [a - 7 - w, b - 7 - h], [a - 7 - w, b + 5]].map(([q, r]) => ({ x: q, y: r, w, h }));
+      const box = tries.find((q) => !hit(q) && q.x > 4 && q.x + q.w < mw - 4 && q.y > 4 && q.y + q.h < visH - 4);
+      if (!box) return;
+      boxes.push(box);
+      labels.push({ ...box, text, color: "var(--text-2)", bg: "var(--map-floor)", border: "transparent", weight: 500, pad: 3, opacity: 1, z: 1, size: fs });
+    });
+  }
 
   const scaleM = [1, 2, 5, 10, 20, 50].find((m) => m * sc >= 70) ?? 100;
   const emTone = refused ? (refused.text === GRAPH_CHANGED ? "warn" : "fault") : "ok";
@@ -374,20 +461,26 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
   const pickVda = picking && sel?.protocol === "vda5050";
 
   return (
-    <div ref={paneRef} className={`mappane ${editing ? "is-editing" : ""} ${send ? "is-sending" : ""}`} data-testid="map-pane" onPointerDown={down} onPointerMove={move} onPointerUp={up}>
+    <div ref={paneRef} className={`mappane ${editing ? "is-editing" : ""} ${send ? "is-sending" : ""} ${mode === "all" ? "is-all" : ""}`} data-testid="map-pane" onPointerDown={down} onPointerMove={move} onPointerUp={up}>
       <svg className="sitemap" data-testid="site-map" width={mw} height={mh} role="img" aria-label="Site map with robots">
         {!bg && <rect className="sitemap__plain" style={cover} x={X(B.x0)} y={Y(B.y1)} width={bw * sc} height={bh * sc} />}
-        {bg && size && (
+        {bg && size && (floor?.url === bg.url ? (
+          <svg className="sitemap__floor sitemap__vfloor" viewBox={floor.viewBox} preserveAspectRatio="none" x={X(bg.origin[0])} y={Y(bg.origin[1] + size[1] * bg.scale)}
+            width={size[0] * bg.scale * sc} height={size[1] * bg.scale * sc} dangerouslySetInnerHTML={{ __html: floor.body }} />
+        ) : (
           <image className="sitemap__floor" href={bg.url} preserveAspectRatio="none" style={cover} x={X(bg.origin[0])} y={Y(bg.origin[1] + size[1] * bg.scale)} width={size[0] * bg.scale * sc} height={size[1] * bg.scale * sc} />
-        )}
+        ))}
         {edges.map((e) => {
           const a = byId.get(e.start), b = byId.get(e.end);
           if (!a || !b) return null;
           const x1 = X(a.x), y1 = Y(a.y), x2 = X(b.x), y2 = Y(b.y);
           return (
             <g key={e.id} data-edge={e.id} data-directed={e.directed ? "true" : undefined}>
-              <line className="sitemap__edge" x1={x1} y1={y1} x2={x2} y2={y2} style={{ stroke: editing ? "var(--accent)" : undefined, strokeOpacity: editing ? 0.7 : focus ? 0.6 : 1 }} />
-              {e.directed && <path d="M-6,-5 L6,0 L-6,5 Z" fill="var(--map-node)" transform={`translate(${(x1 + x2) / 2} ${(y1 + y2) / 2}) rotate(${(Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI})`} />}
+              {/* Calm: each lane is an aisle with a dashed centre line. Editing: the bare graph. */}
+              {!editing && <line className="sitemap__aisle" x1={x1} y1={y1} x2={x2} y2={y2} strokeWidth={64 * u} />}
+              {!editing && <line className="sitemap__aislemark" x1={x1} y1={y1} x2={x2} y2={y2} strokeWidth={Math.max(1, 2 * u)} strokeDasharray={`${12 * u} ${12 * u}`} />}
+              {editing && <line className="sitemap__edge" x1={x1} y1={y1} x2={x2} y2={y2} style={{ stroke: "var(--accent)", strokeOpacity: 0.7 }} />}
+              {e.directed && <path d="M-6,-5 L6,0 L-6,5 Z" fill={editing ? "var(--map-node)" : "var(--map-aisle-mark)"} transform={`translate(${(x1 + x2) / 2} ${(y1 + y2) / 2}) rotate(${(Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI})`} />}
               {editing && tool === "delete" && (
                 <line className="sitemap__hit" x1={x1} y1={y1} x2={x2} y2={y2} strokeWidth={24} onPointerDown={(ev) => { ev.stopPropagation(); setDraft(removeEdge(draft!, e.id)); }} />
               )}
@@ -411,6 +504,25 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
             </g>
           );
         })}
+        {!editing && placed.filter((v) => v.unconfirmed || v.key === "fault").map((v) => {
+          const x = X(v.r.pose!.x), y = Y(v.r.pose!.y), t = -v.r.pose!.theta, len = 150 * u;
+          return (
+            <g key={`fault-${v.r.id}`} pointerEvents="none">
+              <line x1={x - len * Math.cos(t)} y1={y - len * Math.sin(t)} x2={x + len * Math.cos(t)} y2={y + len * Math.sin(t)} stroke="var(--fault)" strokeOpacity={0.12} strokeWidth={64 * u} strokeLinecap="round" />
+              <circle className="sx-pulse" cx={x} cy={y} r={Math.max(12, 22 * u)} fill="none" stroke="var(--fault)" strokeWidth={Math.max(1.5, 3 * u)} />
+            </g>
+          );
+        })}
+        {!editing && placed.filter((v) => v.held).map((v) => {
+          const other = placed.find((o) => o.r.name === v.held);
+          if (!other) return null;
+          return <line key={`wait-${v.r.id}`} x1={X(v.r.pose!.x)} y1={Y(v.r.pose!.y)} x2={X(other.r.pose!.x)} y2={Y(other.r.pose!.y)} stroke="var(--warn)" strokeWidth={Math.max(1.5, 3 * u)} strokeDasharray={`${Math.max(2, 4 * u)} ${Math.max(3, 8 * u)}`} strokeLinecap="round" pointerEvents="none" data-testid="waiting-link" />;
+        })}
+        {tags.map((t) => {
+          const lx = Math.min(Math.max(t.rx, t.x + 4), t.x + t.w - 4);
+          const ly = t.ry < t.y ? t.y : t.ry > t.y + t.h ? t.y + t.h : t.ry;
+          return <line key={`lead-${t.name}`} x1={t.rx} y1={t.ry} x2={lx} y2={ly} stroke={t.tone === "fault" ? "var(--fault)" : "var(--warn-solid)"} strokeWidth={Math.max(1.5, 4 * u)} opacity={t.opacity} pointerEvents="none" />;
+        })}
         {send && [...(send.stops ?? []), ...(send.path ? [send] : [])].map((s, i) => {
           const path = s.path!, [gx, gy] = path[path.length - 1];
           return (
@@ -424,7 +536,9 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
         })}
         {nodes.map((n) => (
           <g key={n.id} data-node={n.id} data-name={n.name}>
-            <circle className={`sitemap__node ${linkFrom === n.id ? "is-from" : ""}`} cx={X(n.x)} cy={Y(n.y)} r={editing ? 7 : 4.5} style={{ stroke: editing ? "var(--accent)" : undefined }} />
+            {editing || send
+              ? <circle className={`sitemap__node ${linkFrom === n.id ? "is-from" : ""}`} cx={X(n.x)} cy={Y(n.y)} r={editing ? 7 : 4.5} style={{ stroke: editing ? "var(--accent)" : undefined }} />
+              : <circle cx={X(n.x)} cy={Y(n.y)} r={Math.max(2.5, 5 * u)} fill="var(--map-aisle-mark)" />}
             {pickVda && <circle cx={X(n.x)} cy={Y(n.y)} r={12} fill="none" stroke="var(--accent)" strokeWidth={2} />}
             {editing && <circle className="sitemap__halo" cx={X(n.x)} cy={Y(n.y)} r={22} />}
             {/* A finger needs more than the dot. */}
@@ -433,7 +547,13 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
         ))}
       </svg>
       {labels.map((l, i) => (
-        <span key={i} className="maplabel" style={{ left: Math.round(l.x), top: Math.round(l.y), height: l.h, padding: `0 ${l.pad}px`, color: l.color, background: l.bg, borderColor: l.border, fontWeight: l.weight, opacity: l.opacity, zIndex: l.z }}>{l.text}</span>
+        <span key={i} className="maplabel" style={{ left: Math.round(l.x), top: Math.round(l.y), height: l.h, padding: `0 ${l.pad}px`, fontSize: l.size, color: l.color, background: l.bg, borderColor: l.border, fontWeight: l.weight, opacity: l.opacity, zIndex: l.z }}>{l.text}</span>
+      ))}
+      {tags.map((t) => (
+        <span key={t.name} className={`mapseg mapseg--${t.tone}`} data-testid="map-tag" style={{ left: Math.round(t.x), top: Math.round(t.y), height: t.h, opacity: t.opacity, zIndex: t.sel ? 6 : 4 }}>
+          <span className="mapseg__name" style={{ fontSize: t.nameSize, width: t.nw }}>{t.name}</span>
+          <span className="mapseg__cause" style={{ fontSize: t.causeSize }}>{t.cause}</span>
+        </span>
       ))}
       {placed.map((v) => {
         const r = v.r, mine = r.name === ui.sel;
@@ -443,7 +563,7 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
           <button key={r.id} type="button" className={`marker ${editing || send ? "is-inert" : ""}`} data-robot={r.name} data-marker={v.key} aria-label={r.name}
             style={{ left: X(r.pose!.x), top: Y(r.pose!.y), opacity: dimmed ? 0.45 : v.key === "stale" || v.key === "waiting" ? 0.8 : v.key === "offline" ? 0.75 : 1, zIndex: mine ? 4 : 2 }}
             onPointerDown={stopEv} onPointerUp={stopEv} onClick={() => ui.select(r.name)}>
-            <Marker protocol={r.protocol} kind={v.key} selected={mine} unconfirmed={v.unconfirmed} outline={r.off_graph != null} heading={(-r.pose!.theta * 180) / Math.PI} />
+            <Marker protocol={r.protocol} kind={v.key} selected={mine} unconfirmed={v.unconfirmed} outline={r.off_graph != null} w={fpW} heading={(-r.pose!.theta * 180) / Math.PI} />
             <span className="marker__inner">{inner}</span>
             <span className="marker__mode" data-mode={modeOf(r)} data-testid="marker-mode">{MODE_LETTER[modeOf(r)]}</span>
           </button>
@@ -492,7 +612,7 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
             <div className="mapkey" data-testid="key-panel">
               {KEY.map((k) => (
                 <span key={k.label} className="mapkey__item">
-                  <span className="mapkey__mark"><Marker protocol={k.protocol} kind={k.kind} outline={k.outline} size={36} heading={-30} /><span className="marker__inner marker__inner--sm">{k.inner}</span></span>
+                  <span className="mapkey__mark"><Marker protocol={k.protocol} kind={k.kind} outline={k.outline} size={36} w={26} heading={-30} /><span className="marker__inner">{k.inner}</span></span>
                   {k.label}
                 </span>
               ))}
@@ -506,6 +626,16 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
           )}
         </div>
       )}
+      {!editing && !send && !(phone && (drive || sheetOpen)) && (
+        <div className="mapmode" onPointerDown={stopEv} onPointerUp={stopEv}>
+          <div className="segment" role="group" aria-label="Robots on the map" data-testid="map-mode">
+            {(["exceptions", "all"] as const).map((m) => (
+              <button key={m} type="button" aria-pressed={mode === m} className={mode === m ? "is-on" : ""} data-map-mode={m} onClick={() => pickMode(m)}>{m === "all" ? "All robots" : "Exceptions"}</button>
+            ))}
+          </div>
+        </div>
+      )}
+      {!sel && !editing && !send && !phone && <span className="maphint--corner">Tap a robot for its card</span>}
       {sheetOpen && !send && (
         <button type="button" className="mapchip mapchip--right" onPointerDown={stopEv} onPointerUp={stopEv} onClick={() => { setPan([0, 0]); setZoom(1); }}>Center on robot</button>
       )}

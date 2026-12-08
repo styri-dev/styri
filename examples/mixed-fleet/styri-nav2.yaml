@@ -16,8 +16,8 @@ robots:
   - name: amr-01
     protocol: ros2
     mode: control         # Styri may command it (the default is listen)
-    vendor: TurtleBot
-    model: "3"
+    vendor: Brightline    # the label only; the simulated robot underneath is Nav2's own
+    model: Rover R2
     cmd_vel: /cmd_vel
     nav2_action: /navigate_to_pose
     pose: tf               # this simulator has no /amcl_pose

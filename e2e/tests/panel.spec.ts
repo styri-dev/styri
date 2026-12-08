@@ -152,13 +152,14 @@ test("view-only refuses control commands and the robot stays put", async ({ page
   expect(Math.hypot(after.x - before.x, after.y - before.y)).toBeLessThan(0.01);
 });
 
-test("Incidents says what the Pilot flight recorder unlocks, and records nothing in Core", async ({ page }) => {
+test("Incidents previews what Pilot adds, and records nothing in Core", async ({ page }) => {
   await page.goto("/#incidents");
   const box = page.getByTestId("incidents-locked");
-  await expect(box).toContainText("FLIGHT RECORDER · STYRI PILOT");
-  await expect(box).toContainText("the 2 minutes before and 30 seconds after");
-  await expect(box).toContainText("Diagnostics: for each incident, the likely cause");
-  await expect(box.getByRole("link", { name: "See Styri Pilot →" })).toHaveAttribute("href", "https://styri.dev/pricing");
+  await expect(box.getByTestId("incidents-pilot")).toContainText("Incidents and replay · Pilot");
+  await expect(box.getByTestId("incidents-noticed")).toHaveText(/^(Styri noticed \d+ stops? today\.|No stops today\.)$/);
+  await expect(box).toContainText("Second-by-second replay of every robot");
+  await expect(box).toContainText("$3,600 / YEAR · UP TO 20 ROBOTS · RUNS OFFLINE");
+  await expect(box.getByRole("link", { name: "Start a Pilot" })).toHaveAttribute("href", "https://styri.dev/pricing");
 });
 
 test("the panel never requests anything from another origin", async ({ page, baseURL }) => {

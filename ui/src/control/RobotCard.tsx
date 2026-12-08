@@ -7,6 +7,8 @@ import { Joystick } from "./Joystick";
 import { LISTEN_NOTE, ModeBadge, modeOf } from "./Mode";
 
 const NOTICE_MS = 8000; // a refusal says its piece, then the card's own line comes back
+const MAY_NOT_REACH = "It may not reach the robot. Use its own stop button.";
+const signed = (v: number) => (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(2);
 
 type Key = "details" | "login" | "send" | "drive" | "pause" | "resume" | "cancel";
 const LABEL: Record<Key, string> = { details: "Details", login: "Log in to control", send: "Send to…", drive: "Drive", pause: "Pause", resume: "Resume", cancel: "Cancel task" };
@@ -19,22 +21,21 @@ function actionsFor(v: RobotView, ctx: PanelContext, where: "map" | "detail") {
   const hasTask = r.task.state === "active" || r.task.state === "paused";
   const blocked = r.stop === "sent" || v.unconfirmed;
   const canDrive = access.command && !disc && !r.stop && ros && c.can_teleop && !hasTask && !r.paused && !v.driven
-    && (v.key === "ok" || v.key === "warn");
+    && (v.key === "ok" || v.key === "warn") && modeOf(r) === "control";
   let main: Key | null = null, sec: Key[] = [], line = "";
-  let off = false; // listen: the controls show, disabled
+  const off = false; // v4: a Listen robot's controls aren't drawn at all (the bridge refuses them too)
   const seen = r.last_seen == null ? 0 : Math.round(now / 1000 - r.last_seen);
   if (!access.control || disc) { /* the stop block says it all */ }
   else if (modeOf(r) === "listen") {
-    // Another system gives this robot its orders: Styri's controls are there, but off. The bridge refuses them too.
-    off = true; main = "send"; sec = [r.paused ? "resume" : "pause", ...(ros ? ["drive" as const] : [])];
-    line = r.paused ? "Paused by the system that controls it, not from Styri. Styri sends this robot nothing." : LISTEN_NOTE;
+    // Another system gives this robot its orders: no stop, send, pause or drive here. The bridge refuses them too.
+    line = r.paused ? `Paused by the system that controls it, not from Styri. ${LISTEN_NOTE}` : LISTEN_NOTE;
   }
   else if (blocked) { /* the stop block says it all */ }
   else if (stopOnly(r)) line = "No speed feedback configured: this robot only has Operator stop.";
   else if (!access.command) { main = "login"; line = "Log in as an operator to send commands"; }
-  else if (v.key === "stale") { sec = ["details"]; line = `No data for ${seen} s. Stop is still available.`; }
+  else if (v.key === "stale") { sec = ["details"]; line = `No data for ${seen} s. Stop is still available. ${MAY_NOT_REACH}`; }
   else if (v.key === "waiting") { sec = ["details"]; line = "Waiting for its first message. Stop is still available."; }
-  else if (v.key === "offline") { sec = ["details"]; line = `${v.reason.split(". ")[0]}. Stop is still available.`; }
+  else if (v.key === "offline") { sec = ["details"]; line = `${v.reason.split(". ")[0]}. Stop is still available. ${MAY_NOT_REACH}`; }
   else if (v.driven) { sec = ["details"]; line = `Being driven by ${r.driver}`; }
   else if (r.unsupported) { sec = ["details"]; line = `Unsupported: ${r.unsupported}. Only Operator stop is available.`; }
   else if (v.held) { main = "details"; if (hasTask && c.can_cancel) sec = ["cancel"]; line = `Waiting behind ${v.held}: it stopped. Look at ${v.held} first.`; }
@@ -109,14 +110,38 @@ export function TaskLine({ v, size }: { v: RobotView; size: "big" | "grid" | "ca
   );
 }
 
+/** Why a robot is waiting, with a way to the robot it waits behind. */
+function WhyWaiting({ ctx, held }: { ctx: PanelContext; held: string }) {
+  return (
+    <div className="ccause" data-testid="why-waiting">
+      <span className="microlabel">Why it's waiting</span>
+      <span className="ccause__lead">Waiting behind <span className="mono">{held}</span>: it stopped. Look at <span className="mono">{held}</span> first.</span>
+      <button type="button" className="linksm" style={{ alignSelf: "flex-start" }} onClick={() => ctx.ui.select(held)}>◆ Show {held}</button>
+    </div>
+  );
+}
+
+/** Core: where Pilot would show the likely cause, a short tease. Pilot puts its own cause block here. */
+export function CauseTease({ ctx }: { ctx: PanelContext }) {
+  return (
+    <div className="ccause ccause--tease" data-testid="cause-tease">
+      <span className="microlabel">Likely cause · Pilot</span>
+      <span className="ccause__lead">Styri noticed this stop. Pilot shows the likely cause, next steps and a replay of every robot.</span>
+      <button type="button" className="linksm" style={{ alignSelf: "flex-start" }} onClick={() => ctx.go("incidents")}>See what Pilot adds →</button>
+    </div>
+  );
+}
+
 export function RobotCard({ ctx, v, where, ref }: { ctx: PanelContext; v: RobotView; where: "map" | "detail"; ref?: Ref<HTMLElement> }) {
-  const { access, disc, phone, ui, state } = ctx;
+  const { access, disc, phone, ui, state, plugin } = ctx;
   const r = v.r;
   const { main, sec: secondary, line, canDrive, off } = actionsFor(v, ctx, where);
   const listen = modeOf(r) === "listen";
   const drive = ui.drive && canDrive;
+  const driveHere = drive && where === "detail"; // the pad is on the robot's page
+  const driveAway = drive && where === "map"; // on the map: the driving state, and a way back to the pad
   const collapsed = phone && !drive && (where === "detail" || !ui.sheetOpen);
-  const stopHere = access.stop && (r.capabilities.can_stop || listen);
+  const stopHere = access.stop && r.capabilities.can_stop && !listen;
   const notice = state.notice && state.notice.robot === r.id && ctx.now - state.notice.at < NOTICE_MS ? state.notice.text : "";
   const shownLine = notice || line;
   const quiet = !!notice && !!state.notice?.quiet;
@@ -126,7 +151,7 @@ export function RobotCard({ ctx, v, where, ref }: { ctx: PanelContext; v: RobotV
     if (k === "details") ctx.openRobot(r.name);
     else if (k === "login") ctx.go("login");
     else if (k === "send") { ui.setSend({ step: "pick" }); ui.setSheetOpen(false); if (ctx.view !== "map") ctx.go("map"), ui.setSend({ step: "pick" }); }
-    else if (k === "drive") ui.setDrive(true);
+    else if (k === "drive") ctx.openRobot(r.name, { drive: true });
     else send(k === "pause" ? "PAUSE" : k === "resume" ? "RESUME" : "CANCEL");
   };
   const stop = () => {
@@ -142,12 +167,19 @@ export function RobotCard({ ctx, v, where, ref }: { ctx: PanelContext; v: RobotV
     : v.unconfirmed ? "Tap to retry" : st === "cant_confirm" ? "Stop sent · can't confirm: no speed feedback configured" : "";
   const stopTone = st === "stopped" ? "text-1" : v.unconfirmed ? "fault" : "text-2";
   const swipe = useRef<number | null>(null);
-  const showReason = where === "map" && !collapsed && !drive && (v.key !== "ok" || r.off_graph != null) && !!v.reason;
+  const showReason = where === "map" && !collapsed && !driveHere && (v.key !== "ok" || r.off_graph != null) && !!v.reason;
   const showTask = where === "map" && !collapsed && !drive && !(v.unconfirmed && !r.task.route.length && v.t1 === "Operator stop");
   const showVitals = where === "map" && !collapsed && !drive;
+  const showCause = where === "map" && !collapsed && !drive && !ui.send && v.key === "fault";
+  const cause = showCause ? (plugin.cardCause ? plugin.cardCause(ctx, v) : <CauseTease ctx={ctx} />) : null;
+  const why = where === "map" && !collapsed && !drive && !ui.send && v.held ? <WhyWaiting ctx={ctx} held={v.held} /> : null;
   const vit = [{ l: "BATTERY", v: v.battery, u: "%", warn: v.batteryLow }, { l: "SPEED", v: v.speed, u: "m/s", warn: false },
-    ...(v.cpu ? [{ l: "CPU", v: v.cpu.value.toFixed(0), u: "°C", warn: v.cpu.warn }] : [])];
-  const cardClass = `card card--${where} ${phone ? "card--sheet" : ""} ${v.unconfirmed ? "is-stop-failed" : ""} ${drive && where === "map" && phone ? "card--drive" : ""}`;
+    ...(v.cpu ? [{ l: "CPU", v: v.cpu.value.toFixed(0), u: "°C", warn: v.cpu.warn }] : [{ l: "MODE", v: listen ? "LISTEN" : "CONTROL", u: "", warn: false }])];
+  // A Listen robot's note goes at the foot of the card: there's nothing to press.
+  const noteAtFoot = listen && !notice && where === "map" && !collapsed;
+  const lineInMain = shownLine && !noteAtFoot && !driveAway;
+  const cardClass = `card card--${where} ${phone ? "card--sheet" : ""} ${v.unconfirmed ? "is-stop-failed" : ""} ${driveHere ? "is-driving" : ""} ${driveHere && phone ? "card--drive" : ""}`;
+  const real = r.velocity;
   return (
     <aside ref={ref} className={cardClass} data-testid="control-drawer" aria-label={`Control ${r.name}`} data-collapsed={collapsed}>
       <div className={`card__in ${disc ? "is-frozen" : ""}`}>
@@ -162,72 +194,92 @@ export function RobotCard({ ctx, v, where, ref }: { ctx: PanelContext; v: RobotV
             }}><span /></button>
         )}
         {where === "map" && (
-          <div className="card__head">
+          <div className="card__head c-head">
             <div className="card__row">
               <div className="card__title">
                 <span className="card__name mono">{r.name}</span>
                 <span className={`card__verdict v-${v.key}`} data-health={v.health} data-testid="card-verdict"><span className="mono">{v.glyph}</span>{v.word}</span>
                 {v.paused && <span className="chip-paused chip-paused--sm" title={v.pausedText?.long} data-testid="paused">❚❚ Paused</span>}
-                {drive && <span className="chip-driving">Driving</span>}
+                {drive && <span className="chip-driving" data-testid="driving">Driving</span>}
               </div>
-              {!drive && <button type="button" className="btn-ghost" onClick={() => ctx.openRobot(r.name)}>Details</button>}
+              <button type="button" className="btn-ghost" onClick={() => ctx.openRobot(r.name)}>Details</button>
               {!drive && <button type="button" className="btn-x" aria-label="Close" onClick={() => ui.select(null)}>×</button>}
             </div>
-            {!collapsed && !drive && (
+            {!collapsed && (
               <div className="card__meta">
                 <span className="badge-protocol badge-protocol--sm" data-protocol={r.protocol}>{PROTOCOL[r.protocol]}</span>
                 <ModeBadge r={r} size="sm" />
-                <span className="card__vendor">{[r.vendor, r.model].filter(Boolean).join(" · ")}</span>
+                <span className="card__vendor">{[r.vendor, r.model].filter(Boolean).join(" ")}</span>
                 {v.fresh && <span className={`card__fresh ${disc ? "text-1" : "text-3"}`}>{v.fresh}</span>}
               </div>
             )}
           </div>
         )}
-        {showReason && <span className={`card__reason v-${v.key}`}>{v.reason}</span>}
+        {showReason && <div className={`c-reason v-${v.key}`}><span className={`card__reason v-${v.key}`}>{v.reason}</span></div>}
 
-        {stopHere && (
-          <div className="stopblock">
-            {v.unconfirmed && <span className="stopblock__alert" role="alert" data-testid="stop-alert">◆ {HARDWARE_STOP[st!]}</span>}
-            <button type="button" className={`opstop ${disc || listen ? "is-off" : ""}`} data-testid="operator-stop" aria-disabled={disc || listen} disabled={listen} onClick={stop}>
-              <span className="opstop__sq" /><span data-testid="stop-label">{stopLabel}</span>{st === "sent" && !disc && <Spinner />}
-            </button>
-            {stopSub && <span className={`stopblock__sub tone-${stopTone}`} role="status" data-testid="stop-status">{stopSub}</span>}
-            <span className="stopblock__note">Software stop, not a safety function.</span>
-          </div>
-        )}
-
-        {drive && (
-          <>
-            <Joystick robot={r} send={ctx.send} phone={phone} />
-            <button type="button" className="btn-done" onClick={() => ui.setDrive(false)}>Done driving</button>
-          </>
-        )}
-        {!drive && main && <button type="button" className="btn-main" disabled={off} onClick={() => act(main)}>{LABEL[main]}</button>}
-        {!drive && shownLine && !(collapsed && !main) && (
-          <span className={`card__line ${notice && !quiet ? "text-1 strong" : "text-2"}`} data-testid={notice ? "notice" : "card-line"}>{shownLine}</span>
-        )}
-        {!drive && !collapsed && secondary.length > 0 && (
-          <div className="card__sec" style={{ gridTemplateColumns: `repeat(${secondary.length},minmax(0,1fr))` }}>
-            {secondary.map((k) => <button key={k} type="button" className="btn-sec" disabled={off} onClick={() => act(k)}>{LABEL[k]}</button>)}
-          </div>
-        )}
-        {where === "detail" && !phone && <div className="card__task"><TaskPanel ctx={ctx} v={v} /></div>}
-        {showTask && (
-          <div className={`card__tasksum ${v.dim ? "is-dim" : ""}`}>
-            <span className="card__t1">{v.t1}</span>
-            {!v.unconfirmed && <TaskLine v={v} size="card" />}
-          </div>
-        )}
-        {showVitals && (
-          <div className="card__vit">
-            {vit.map((x) => (
-              <div key={x.l} className={v.dim ? "is-dim" : ""}>
-                <span className="microlabel microlabel--sm">{x.l}</span>
-                <span className={`card__vnum ${x.warn ? "tone-warn" : ""}`} data-vital={x.l}>{x.v}<span className="unit"> {x.u}</span></span>
+        <div className="c-main">
+          {cause}
+          {why}
+          {stopHere && (
+            <div className="stopblock">
+              {v.unconfirmed && <span className="stopblock__alert" role="alert" data-testid="stop-alert">◆ {HARDWARE_STOP[st!]}</span>}
+              <button type="button" className={`opstop ${disc ? "is-off" : ""}`} data-testid="operator-stop" aria-disabled={disc} onClick={stop}>
+                <span className="opstop__sq" /><span data-testid="stop-label">{stopLabel}</span>{st === "sent" && !disc && <Spinner />}
+              </button>
+              {stopSub && <span className={`stopblock__sub tone-${stopTone}`} role="status" data-testid="stop-status">{stopSub}</span>}
+              <span className="stopblock__note">Software stop, not a safety function.</span>
+            </div>
+          )}
+          {driveAway && (
+            <div className="card__drive" data-testid="card-driving">
+              <span className="small">Driven by <span className="mono">{access.name}</span> (you)</span>
+              <button type="button" className="btn-main" data-testid="open-drive" onClick={() => ctx.openRobot(r.name, { drive: true })}>Open drive controls</button>
+              <span className="card__drivenums">
+                <span>Linear {real ? signed(real.linear) : "—"} m/s</span>
+                <span>Angular {real ? signed(real.angular) : "—"} rad/s</span>
+              </span>
+              <span className="card__line">Send to… and Pause come back when you finish driving.</span>
+            </div>
+          )}
+          {driveHere && (
+            <>
+              <Joystick robot={r} send={ctx.send} phone={phone} />
+              <button type="button" className="btn-done" onClick={() => ui.setDrive(false)}>Done driving</button>
+            </>
+          )}
+          {!drive && main && <button type="button" className="btn-main" disabled={off} onClick={() => act(main)}>{LABEL[main]}</button>}
+          {!drive && lineInMain && !(collapsed && !main && !listen) && (
+            <span className={`card__line ${notice && !quiet ? "text-1 strong" : "text-2"}`} data-testid={notice ? "notice" : "card-line"}>{shownLine}</span>
+          )}
+          {!drive && !collapsed && secondary.length > 0 && (
+            <div className="card__sec" style={{ gridTemplateColumns: `repeat(${secondary.length},minmax(0,1fr))` }}>
+              {secondary.map((k) => <button key={k} type="button" className="btn-sec" disabled={off} onClick={() => act(k)}>{LABEL[k]}</button>)}
+            </div>
+          )}
+        </div>
+        {where === "detail" && !phone && !driveHere && <div className="card__task"><TaskPanel ctx={ctx} v={v} /></div>}
+        {(showTask || showVitals) && (
+          <div className="c-side">
+            {showTask && (
+              <div className={`card__tasksum ${v.dim ? "is-dim" : ""}`}>
+                <span className="microlabel">Task</span>
+                <span className="card__t1">{v.t1}</span>
+                {!v.unconfirmed && <TaskLine v={v} size="card" />}
               </div>
-            ))}
+            )}
+            {showVitals && (
+              <div className="card__vit">
+                {vit.map((x) => (
+                  <div key={x.l} className={v.dim ? "is-dim" : ""}>
+                    <span className="microlabel microlabel--sm">{x.l}</span>
+                    <span className={`card__vnum ${x.warn ? "tone-warn" : ""}`} data-vital={x.l}>{x.v}{x.u && <span className="unit"> {x.u}</span>}</span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
+        {noteAtFoot && <span className="c-note" data-testid="card-line">{shownLine}</span>}
       </div>
     </aside>
   );

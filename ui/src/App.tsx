@@ -15,7 +15,7 @@ import { Users } from "./tabs/Users";
 import { type Access, accessOf, type RobotView, robotView, sorted } from "./view";
 
 const URL = bridgeUrl();
-export const TABS = [["fleet", "Fleet"], ["map", "Map"], ["activity", "Activity"], ["incidents", "Incidents"], ["topics", "Topics"]] as const;
+export const TABS = [["fleet", "Fleet"], ["map", "Map"], ["incidents", "Incidents"], ["activity", "Activity"], ["topics", "Topics"]] as const;
 const PHONE = 640;
 const WIDE = 1280; // the fleet list beside the map
 
@@ -56,7 +56,11 @@ export interface PanelPlugin {
   incidents?: (ctx: PanelContext, id?: string) => ReactNode; // the Incidents tab; Core's says what Pilot unlocks
   settings?: (ctx: PanelContext) => ReactNode; // more on Users and settings, for an admin
   robotTools?: (ctx: PanelContext, robot: RobotModel) => ReactNode; // more on a robot's page
+  incidentCount?: (ctx: PanelContext) => number | undefined; // open incidents, on the Incidents tab
+  cardCause?: (ctx: PanelContext, v: RobotView) => ReactNode; // on a robot's card, under its reason; Core's is a tease
 }
+
+export type ThemeMode = "device" | "light" | "dark";
 
 export interface PanelContext {
   state: BridgeState;
@@ -72,12 +76,14 @@ export interface PanelContext {
   robots: RobotView[]; // sorted for the screen
   ui: PanelUi;
   view: View;
-  go: (view: View, id?: string) => void;
+  go: (view: View, id?: string, keepDrive?: boolean) => void;
   openMap: (name: string) => void;
-  openRobot: (name: string) => void;
+  openRobot: (name: string, opts?: { drive?: boolean }) => void;
   hasMap: boolean;
   noRobots: boolean; // the bridge is up, and no robot has ever reported
-  theme: "dark" | "light";
+  theme: "dark" | "light"; // what shows
+  themeMode: ThemeMode; // what the user picked: follow the device, or a fixed one
+  setThemeMode: (m: ThemeMode) => void;
   toggleTheme: () => void;
   setWall: (on: boolean) => void;
   wall: boolean;
@@ -92,15 +98,31 @@ function parseRoute(): Route {
   return known.includes(view as View) && (view !== "robot" || id) ? { view: view as View, id: id && decodeURIComponent(id) } : { view: "fleet" };
 }
 
-// Dark by default; ?theme=light (remembered) for bright rooms.
-function initialTheme(): "dark" | "light" {
+// Follow the device by default; Light or Dark from the user menu, or ?theme=light|dark, remembered on this browser.
+const THEME_KEY = "styri.theme";
+function initialTheme(): ThemeMode {
   const q = new URLSearchParams(location.search).get("theme");
+  const ok = (t: string | null): t is ThemeMode => t === "device" || t === "light" || t === "dark";
   try {
-    if (q === "light" || q === "dark") localStorage.setItem("styri.theme", q);
-    return localStorage.getItem("styri.theme") === "light" ? "light" : "dark";
+    if (ok(q)) localStorage.setItem(THEME_KEY, q);
+    const kept = localStorage.getItem(THEME_KEY);
+    return ok(kept) ? kept : "device";
   } catch {
-    return q === "light" ? "light" : "dark";
+    return ok(q) ? q : "device";
   }
+}
+
+const darkQuery = () => window.matchMedia?.("(prefers-color-scheme: dark)");
+function useDeviceDark(): boolean {
+  const [dark, setDark] = useState(() => !!darkQuery()?.matches);
+  useEffect(() => {
+    const m = darkQuery();
+    if (!m) return;
+    const on = () => setDark(m.matches);
+    m.addEventListener("change", on);
+    return () => m.removeEventListener("change", on);
+  }, []);
+  return dark;
 }
 
 function useWidth(): number {
@@ -125,7 +147,9 @@ export function App({ plugin = {} }: { plugin?: PanelPlugin }) {
   const phone = width < PHONE, wide = width >= WIDE;
   const [route, setRoute] = useState(parseRoute);
   const [from, setFrom] = useState<View>("fleet"); // where the robot page and login go back to
-  const [theme, setTheme] = useState(initialTheme);
+  const [themeMode, setMode] = useState(initialTheme);
+  const deviceDark = useDeviceDark();
+  const theme: "dark" | "light" = themeMode === "device" ? (deviceDark ? "dark" : "light") : themeMode;
   const [wall, setWall] = useState(() => new URLSearchParams(location.search).has("wall"));
   const [sel, setSel] = useState<string | null>(null);
   const [plan, setPlan] = useState<SendPlan | null>(null);
@@ -147,9 +171,10 @@ export function App({ plugin = {} }: { plugin?: PanelPlugin }) {
     return () => window.removeEventListener("keydown", on);
   }, [wall]);
 
-  const go = useCallback((view: View, id?: string) => {
+  // Leaving a page ends a drive, unless it's to the same robot's page or the map with it selected.
+  const go = useCallback((view: View, id?: string, keepDrive = false) => {
     setPlan(null);
-    setDrive(false);
+    if (!keepDrive) setDrive(false);
     if (view === "robot" || view === "login") setFrom((f) => (route.view === "robot" || route.view === "login" ? f : route.view));
     location.hash = id ? `${view}/${encodeURIComponent(id)}` : view;
   }, [route.view]);
@@ -188,7 +213,12 @@ export function App({ plugin = {} }: { plugin?: PanelPlugin }) {
     }
   }, [route.view, view]);
   const disc = state.conn !== "open";
-  const openRobot = (name: string) => { setSel(name); go("robot", name); };
+  const openRobot = (name: string, opts?: { drive?: boolean }) => {
+    const drive = !!opts?.drive || (ui.drive && sel === name);
+    setSel(name);
+    go("robot", name, drive);
+    if (drive) setDrive(true);
+  };
   const openMap = (name: string) => {
     if (!hasMap) return openRobot(name); // nothing to show it on
     pick(name);
@@ -196,11 +226,11 @@ export function App({ plugin = {} }: { plugin?: PanelPlugin }) {
   };
   const ctx: PanelContext = {
     state, send, select, retryNow, now, width, phone, wide, disc, access, robots, ui, view, go, openMap, openRobot, hasMap, noRobots,
-    theme, toggleTheme: () => setTheme((t) => {
-      const next = t === "dark" ? "light" : "dark";
-      try { localStorage.setItem("styri.theme", next); } catch { /* private window */ }
-      return next;
-    }), setWall, wall, plugin,
+    theme, themeMode, setThemeMode: (m) => {
+      setMode(m);
+      try { localStorage.setItem(THEME_KEY, m); } catch { /* private window */ }
+    },
+    toggleTheme: () => ctx.setThemeMode(theme === "dark" ? "light" : "dark"), setWall, wall, plugin,
   };
 
   // The card shows on the map and, with control on, beside the robot page.
@@ -216,14 +246,19 @@ export function App({ plugin = {} }: { plugin?: PanelPlugin }) {
   }, [showCard, phone]);
 
   const locked = !!state.hello?.locked;
-  const driving = drive && view === "map" && !!cardRobot;
+  const driving = drive && view === "robot" && phone && !!cardRobot;
   const tabsAt = wall ? null : phone ? (driving ? null : "bottom") : "top";
   const curTab = view === "robot" || view === "login" ? from : view;
+  const incidentCount = plugin.incidentCount?.(ctx);
   const tabBar = (
     <nav className={`tabs tabs--${tabsAt}`} aria-label="Sections">
       {TABS.map(([key, label]) => (
         <a key={key} href={`#${key}`} className={`tab ${curTab === key ? "tab--active" : ""}`} aria-current={curTab === key ? "page" : undefined}
-          onClick={() => { setPlan(null); setDrive(false); }}>{label}</a>
+          data-tab={key} onClick={() => { setPlan(null); setDrive(false); }}>
+          {label}
+          {key === "incidents" && incidentCount ? <span className="tab__count" data-testid="incidents-count">{incidentCount}</span> : null}
+          {key === "incidents" && !plugin.incidents && !phone ? <span className="tab__chip">Pilot</span> : null}
+        </a>
       ))}
     </nav>
   );

@@ -84,7 +84,7 @@ test("holding the joystick drives, letting go stops, and it's in the command his
   await page.mouse.up();
   await expect(page.getByTestId("joy-hint")).toHaveText("Released — stopping");
   await page.getByRole("button", { name: "Done driving" }).click();
-  await page.getByRole("button", { name: "Details" }).first().click();
+  await expect(page).toHaveURL(/#robot\/amr-01$/); // Drive opens the robot's page, with its history
   await expect(page.getByTestId("audit")).toContainText("Drive", { timeout: 10_000 });
 });
 
@@ -293,7 +293,7 @@ test("a robot that won't stop: its health stays, one alert says so, the card tur
   await page.getByTestId("operator-stop").click();
   await expect(page.getByTestId("stop-label")).toHaveText("Stop sent…");
   await expect(page.getByTestId("stop-status")).toHaveText("Waiting for agv-07");
-  await expect(page.getByTestId("stop-alert")).toHaveText("◆ Stop NOT confirmed: still moving — use the robot's own hardware stop", { timeout: 20_000 });
+  await expect(page.getByTestId("stop-alert")).toHaveText("◆ Stop NOT confirmed: still moving — use the robot's own stop button", { timeout: 20_000 });
   await expect(page.getByTestId("stop-status")).toHaveText("Tap to retry");
   await expect(page.getByTestId("card-verdict")).toHaveAttribute("data-health", "ok"); // health is health
   await expect(page.getByTestId("control-drawer")).toHaveClass(/is-stop-failed/);
@@ -318,7 +318,7 @@ test("a robot that goes silent: No reply, the card turns red, its health stays",
   await page.waitForTimeout(7000); // it has stopped talking, and still looks online
   await page.getByTestId("operator-stop").click();
   await expect(page.getByTestId("stop-alert")).toContainText("No reply from robot", { timeout: 8000 });
-  await expect(page.getByTestId("stop-alert")).toContainText("use the robot's own hardware stop");
+  await expect(page.getByTestId("stop-alert")).toContainText("use the robot's own stop button");
   fake.kill();
 });
 
@@ -393,26 +393,34 @@ test("Stop all: a tap does nothing, a one-second hold stops the fleet", async ({
   await expect(page.getByTestId("stop-all-banner")).toContainText("All stopped");
 });
 
-for (const [width, height] of [[1440, 900], [390, 844]]) {
-  test(`driving at ${width} px, the map stops at the floor's edge and the robot stays in view`, async ({ page }) => {
+for (const [width, height] of [[1440, 900], [834, 1112], [390, 844]]) {
+  test(`at ${width} px, Drive opens the robot's page with the pad in view, and the map card says it's being driven`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await open(page, "amr-01");
     await login(page);
     if (width < 768) await page.getByTestId("sheet-grab").click();
     await page.getByRole("button", { name: "Drive" }).click();
-    await expect(page.getByTestId("joystick")).toBeVisible();
-    const pane = (await page.getByTestId("map-pane").boundingBox())!;
-    const floor = (await page.locator(".sitemap__floor").boundingBox())!;
-    const robot = (await page.locator('.marker[data-robot="amr-01"]').boundingBox())!;
-    if (floor.width > pane.width) { // a floor that fits the pane just sits in the middle
-      expect(floor.x).toBeLessThanOrEqual(pane.x + 16.5);
-      expect(floor.x + floor.width).toBeGreaterThanOrEqual(pane.x + pane.width - 16.5);
+    await expect(page).toHaveURL(/#robot\/amr-01$/);
+    const pad = page.getByTestId("joystick");
+    await expect(pad).toBeVisible();
+    // Desktop: the right column. Tablet: a dock stuck to the bottom. Phone: the drive controls first. No scrolling to reach it.
+    const box = (await pad.boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.y + box.height).toBeLessThanOrEqual(height);
+    await expect(page.getByTestId("operator-stop")).toBeInViewport();
+    await expect(page.getByRole("button", { name: "Done driving" })).toBeInViewport();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+    if (width >= 768) {
+      // Back to the map by the crumb, still driving: the card shows the driving state and the way back to the pad.
+      await page.locator(".detail__crumb .btn-back").click();
+      await expect(page).toHaveURL(/#map$/);
+      await expect(page.getByTestId("control-drawer")).toContainText("Driven by admin (you)");
+      await expect(page.getByRole("button", { name: "Send to…" })).toHaveCount(0);
+      await page.getByTestId("open-drive").click();
+      await expect(page).toHaveURL(/#robot\/amr-01$/);
     }
-    const shown = width < 768 ? pane.height * 0.22 : pane.height; // on a phone the joystick covers the rest
-    expect(robot.x).toBeGreaterThanOrEqual(pane.x);
-    expect(robot.x + robot.width).toBeLessThanOrEqual(pane.x + pane.width);
-    expect(robot.y).toBeGreaterThanOrEqual(pane.y);
-    expect(robot.y + robot.height / 2).toBeLessThanOrEqual(pane.y + shown);
+    await page.getByRole("button", { name: "Done driving" }).click();
+    await expect(pad).toHaveCount(0);
   });
 }
 
@@ -428,4 +436,78 @@ test("at 390 px the joystick is a real touch target and the page doesn't scroll 
   expect(box.width).toBeGreaterThanOrEqual(160);
   expect(await pad.evaluate((el) => getComputedStyle(el).touchAction)).toBe("none");
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+});
+
+/** As admin, over the panel's own WebSocket: one robot into listen or control. */
+async function setMode(page: Page, robot: string, mode: "listen" | "control") {
+  const reply = await command(page, { action: "SET_MODE", robot, mode });
+  expect(reply.type).toBe("ack");
+}
+
+test("a Listen robot has no Operator stop, Send to…, Pause or Drive, on its card or its page", async ({ page }) => {
+  await page.goto("/#map");
+  await login(page);
+  await setMode(page, "agv-08", "listen");
+  try {
+    for (const where of ["card", "page"]) {
+      if (where === "card") {
+        await page.goto("/#map");
+        await page.locator('button[data-robot="agv-08"]').click();
+      } else {
+        await page.goto("/#robot/agv-08");
+      }
+      const card = page.getByTestId("control-drawer");
+      await expect(card).toContainText("Styri sends it nothing, on any path");
+      await expect(card.getByTestId("operator-stop")).toHaveCount(0);
+      for (const name of ["Send to…", "Pause", "Resume", "Drive", "Cancel task"]) {
+        await expect(card.getByRole("button", { name, exact: true })).toHaveCount(0);
+      }
+    }
+    // A Control robot beside it still has them.
+    await page.goto("/#map");
+    await page.locator('button[data-robot="agv-07"]').click();
+    await expect(page.getByTestId("control-drawer").getByTestId("operator-stop")).toBeVisible();
+  } finally {
+    await setMode(page, "agv-08", "control");
+  }
+});
+
+test("Stop all stops only the robots in Control, and says the Listen ones were left out", async ({ page }) => {
+  await page.goto("/#fleet");
+  await login(page);
+  await setMode(page, "agv-08", "listen");
+  try {
+    const last = page.getByTestId("stop-all-banner");
+    if (await last.isVisible()) await last.getByRole("button", { name: "Dismiss" }).click();
+    const before = { listen: (await robotNow(page, "agv-08")).stop_at, control: (await robotNow(page, "agv-07")).stop_at };
+    const b = (await page.getByTestId("stop-all").boundingBox())!;
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(1200);
+    await page.mouse.up();
+    const banner = page.getByTestId("stop-all-banner");
+    await expect(banner).toContainText("All stopped", { timeout: 15_000 });
+    await expect(banner.getByTestId("stop-all-listen")).toHaveText("Listen robots were not included: Styri sends them nothing.");
+    await expect.poll(async () => (await robotNow(page, "agv-07")).stop_at).not.toBe(before.control);
+    expect((await robotNow(page, "agv-08")).stop_at).toBe(before.listen); // nothing sent to it
+    const audit = await page.evaluate(async (password) => {
+      const ws = new WebSocket(`ws://${location.host}/ws`);
+      await new Promise((r) => (ws.onopen = r));
+      const got = new Promise<any>((done) => ws.addEventListener("message", (e) => {
+        const m = JSON.parse(e.data);
+        if (m.type === "auth") ws.send(JSON.stringify({ action: "AUDIT" }));
+        if (m.type === "audit") done(m);
+      }));
+      ws.send(JSON.stringify({ action: "LOGIN", username: "admin", password }));
+      const m = await got;
+      ws.close();
+      return m.rows ?? [];
+    }, PASSWORD);
+    const since = Date.now() - 30_000;
+    const stopped = audit.filter((a: any) => a.command === "OPERATOR_STOP" && new Date(a.time).getTime() > since).map((a: any) => String(a.robot));
+    expect(stopped.some((r: string) => /(^|\/)agv-07$/.test(r))).toBe(true);
+    expect(stopped.some((r: string) => /(^|\/)agv-08$/.test(r))).toBe(false);
+  } finally {
+    await setMode(page, "agv-08", "control");
+  }
 });

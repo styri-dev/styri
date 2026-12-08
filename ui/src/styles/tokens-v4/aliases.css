@@ -1,0 +1,11 @@
+/* v3 names for the v4 status tokens, so the panel's older rules keep their meaning. Status colours only. */
+:root, [data-theme="light"], [data-theme="dark"] {
+  --ok-fg: var(--ok-ink);
+  --warn-fg: var(--warn-ink);
+  --fault-fg: var(--fault-ink);
+  --fault-line: var(--fault);
+  --warn-line: var(--warn);
+  --stop-500: var(--fault);
+  --caution-500: var(--warn);
+  --ok-500: var(--ok);
+}

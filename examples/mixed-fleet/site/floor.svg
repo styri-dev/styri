@@ -240,4 +240,5 @@
 <text x="100" y="955" fill="#6d737b" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="20" letter-spacing="1">INBOUND</text>
 <text x="710" y="1090" fill="#6d737b" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="20" letter-spacing="1">DOCKS</text>
 <text x="1530" y="955" fill="#6d737b" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="20" letter-spacing="1">OUTBOUND</text>
+<text x="105" y="765" fill="#6d737b" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="20" letter-spacing="1">CHARGERS</text>
 </svg>

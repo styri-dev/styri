@@ -1,5 +1,5 @@
 import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
-import { logout, type PanelContext } from "../App";
+import { logout, type PanelContext, type ThemeMode } from "../App";
 import type { StopStatus } from "../bridge";
 import { clock, panelHost } from "../format";
 import { HARDWARE_STOP, ROLE_LABEL } from "../view";
@@ -12,8 +12,8 @@ export const CONTROL_NOTE = "Each robot's own mode decides. Control: operators a
 
 export function Logo() {
   return (
-    <svg viewBox="0 0 32 32" width="28" height="28" className="logo" aria-label="Styri">
-      <rect width="32" height="32" rx="6" fill="var(--text-1)" />
+    <svg viewBox="0 0 32 32" width="26" height="26" className="logo" aria-label="Styri">
+      <rect width="32" height="32" fill="var(--ink)" />
       <path d="M22 9H11V16H21V23H10" fill="none" stroke="var(--bg)" strokeWidth="4" strokeLinecap="square" />
     </svg>
   );
@@ -81,6 +81,8 @@ function StopAll({ ctx }: { ctx: PanelContext }) {
   );
 }
 
+const THEMES: [ThemeMode, string][] = [["device", "Follow device"], ["light", "Light"], ["dark", "Dark"]];
+
 function roleNote(role?: string) {
   return role === "viewer" ? "Can watch. Operator stop works for anyone."
     : role === "operator" ? "Can send, pause and drive robots." : role === "admin" ? "Can also manage users and settings." : "";
@@ -98,11 +100,14 @@ function Menu({ ctx }: { ctx: PanelContext }) {
   }, [open]);
   const pick = (fn: () => void) => () => { setOpen(false); fn(); };
   const name = access.name ?? "";
-  const label = !access.loggedIn ? "Menu" : phone ? name.replace(".", "").slice(0, 2).toUpperCase() : name;
+  const initials = name.replace(/[^A-Za-z0-9]/g, "").slice(0, 2).toUpperCase();
+  const label = !access.loggedIn ? "Menu" : phone ? initials : name;
   return (
     <div className="menu" ref={box}>
       <button type="button" className="btn-outline btn-outline--header btn-user" data-testid="user-menu" aria-label="User menu" aria-expanded={open}
-        onClick={() => setOpen(!open)}><span className={access.loggedIn ? "mono" : ""}>{label}</span><span className="btn-user__caret">▾</span></button>
+        onClick={() => setOpen(!open)}>
+        {access.loggedIn && !phone && <span className="btn-user__init" aria-hidden="true">{initials}</span>}
+        <span className={access.loggedIn ? "mono" : ""}>{label}</span><span className="btn-user__caret">▾</span></button>
       {open && (
         <div className="menu__box" role="menu">
           {access.loggedIn && (
@@ -111,9 +116,18 @@ function Menu({ ctx }: { ctx: PanelContext }) {
               <span className="menu__note">{roleNote(access.role)}</span>
             </span>
           )}
+          <span className="menu__theme" data-testid="theme-menu">
+            <span className="microlabel">Theme</span>
+            <span className="segment" role="radiogroup" aria-label="Theme">
+              {THEMES.map(([m, word]) => (
+                <button key={m} type="button" role="radio" aria-checked={ctx.themeMode === m} className={ctx.themeMode === m ? "is-on" : ""}
+                  data-theme-mode={m} onClick={() => ctx.setThemeMode(m)}>{word}</button>
+              ))}
+            </span>
+            {ctx.themeMode === "device" && <span className="menu__themenote">Matches this tablet or computer's own setting.</span>}
+          </span>
           {access.admin && <button type="button" role="menuitem" onClick={pick(() => go("users"))}>Users and settings</button>}
           <button type="button" role="menuitem" onClick={pick(() => go("configuration"))}>Configuration</button>
-          <button type="button" role="menuitem" onClick={pick(ctx.toggleTheme)}>{ctx.theme === "dark" ? "Light theme" : "Dark theme"}</button>
           <button type="button" role="menuitem" onClick={pick(() => { ctx.setWall(true); go("fleet"); })}>Wall display</button>
           {access.loggedIn && <button type="button" role="menuitem" data-testid="log-out" onClick={pick(() => logout(ctx.send))}>Log out</button>}
         </div>
@@ -127,8 +141,10 @@ function summary(ctx: PanelContext) {
   const n = ctx.noRobots ? 0 : robots.length;
   const count = (k: string[]) => (ctx.noRobots ? [] : robots).filter((v) => k.includes(v.key)).length;
   const shown = ctx.noRobots ? [] : robots;
-  const held = shown.filter((v) => v.held).length;
-  const f = count(["fault"]), w = count(["warn"]) - held, s = count(["stale", "offline"]), wait = count(["waiting"]);
+  // v4: the same counts as Fleet's summary. A robot waiting behind another is a warning.
+  const held = 0;
+  const f = count(["fault"]), w = count(["warn"]), s = count(["stale", "offline"]), wait = count(["waiting"]);
+  void shown;
   const out = [{ t: `${n} robot${n === 1 ? "" : "s"}`, ts: `${n} robot${n === 1 ? "" : "s"}`, g: "", tone: "text-1" }];
   if (f) out.push({ t: `${f} fault`, ts: `${f} fault`, g: "◆", tone: "fault" });
   if (w) out.push({ t: `${w} warning${w > 1 ? "s" : ""}`, ts: `${w} warn`, g: "▲", tone: "warn" });
@@ -228,7 +244,7 @@ export function Banners({ ctx }: { ctx: PanelContext }) {
           body={`You will be logged out at ${clock(new Date(ends)).slice(0, 5)}. If you are driving, the session waits until you let go.`}
           action="Stay logged in" onAction={() => ctx.send({ action: "SESSION_KEEP" })} />
       )}
-      {access.control && !disc && !noted && (
+      {access.control && !disc && !noted && !(ctx.phone && ctx.ui.drive && ctx.view === "robot") && (
         <Banner testid="control-note" tone="info" glyph="i" title={robots.length ? `Control is allowed on this panel · ${ctl} in Control, ${robots.length - ctl} in Listen` : "Control is allowed on this panel"}
           body={CONTROL_NOTE}
           action="Got it" onAction={() => {
@@ -265,12 +281,14 @@ export function StopAllBanner({ ctx }: { ctx: PanelContext }) {
   const title = !run.settled ? `${run.done} of ${n} confirmed. Robots stay paused after they stop.`
     : `${run.done} of ${n} stopped. Not every robot confirmed.`;
   const failed = run.list.find(([, s]) => s === "no_reply" || s === "not_confirmed");
+  const listening = ctx.robots.filter((v) => modeOf(v.r) === "listen" && !run.list.some(([name]) => name === v.r.name)).length;
   if (run.settled && run.done === n) {
     // Done: one slim line. A ROS 2 robot stops without pausing, so say paused only if they all are.
     const paused = run.list.every(([name]) => ctx.state.fleet.find((r) => r.name === name)?.paused);
     return (
       <div className="sabanner sabanner--slim" role="status" data-testid="stop-all-banner">
         <span className="sabanner__body"><span className="sabanner__sq" />All stopped{paused ? " · robots paused" : ""}</span>
+        {listening > 0 && <span className="sabanner__listen" data-testid="stop-all-listen">Listen robots were not included: Styri sends them nothing.</span>}
         <button type="button" className="btn-small" onClick={() => setDismissed(run.id)}>Dismiss</button>
       </div>
     );
@@ -291,6 +309,7 @@ export function StopAllBanner({ ctx }: { ctx: PanelContext }) {
         ))}
       </div>
       {failed && <span className="sabanner__alert">◆ {HARDWARE_STOP[failed[1]]}</span>}
+      {listening > 0 && <span className="sabanner__listen" data-testid="stop-all-listen">Listen robots were not included: Styri sends them nothing.</span>}
     </div>
   );
 }

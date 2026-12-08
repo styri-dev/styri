@@ -27,6 +27,9 @@ ALLOWED: dict[str, list[str]] = {
         ".card.is-stop-failed", ".card--sheet.is-stop-failed", ".stopblock__alert",
         ".vital.is-warn",  # a robot's reading over its limit
         ".vstop",  # the vehicle's own stop
+        ".c-reason.v-fault", ".c-reason.v-warn",  # a robot's reason on its card, by verdict
+        ".mapseg--fault", ".mapseg--warn",  # a robot's exception tag on the map
+        ".ftile__bar.is-low",  # a robot's battery under its limit
     ],
     "view.ts": ['no_reply: { label: "No reply"', 'not_confirmed: { label: "Not confirmed", glyph: "◆"'],
     "control/Header.tsx": ["${f} fault", "${w} warning", "waiting behind another", '"all OK"', 'l: "NOT confirmed"'],
@@ -34,7 +37,8 @@ ALLOWED: dict[str, list[str]] = {
     "tabs/Activity.tsx": ['const bad = r.cmd?.tone === "fault"', 'var(--fault-bg)',  # a stop not confirmed
                           "export const LEVEL"],  # a robot's own error, reading or incident, by its level
     "tabs/Fleet.tsx": ["ftile__reason", "ftile__vnum", "ftile__batnum", "flist__bat", "const bg = (v: RobotView)", "walltile__num"],
-    "tabs/SiteMap.tsx": ["const FILL", "const fill =", "const ring =", "flist__bat", "labels.push({ ...b, text, color"],
+    "tabs/SiteMap.tsx": ["const FILL", "const fill =", "const ring =", "flist__bat", "labels.push({ ...b, text, color",
+                         "interface Tag", "strokeOpacity={0.12}", 'className="sx-pulse"', 'data-testid="waiting-link"', "key={`lead-"],  # a robot's exception on the map
     "tabs/RobotPage.tsx": ['e.level === "FATAL"', "v.batteryLow", "r.warnings.map"],
 }
 
@@ -56,7 +60,7 @@ def check(root: Path = ROOT) -> list[str]:
         problems += [f"{rel}: robot status must keep its colour here: {n}" for n in needed if n not in text]
     for path in sorted([*root.rglob("*.css"), *root.rglob("*.ts"), *root.rglob("*.tsx")]):
         rel = path.relative_to(root).as_posix()
-        if rel.startswith("pro/") or "/tokens/" in f"/{rel}":
+        if rel.startswith("pro/") or "/tokens/" in f"/{rel}" or "/tokens-v4/" in f"/{rel}":
             continue  # Styri Pro checks its own; the tokens define the colours
         allowed = ALLOWED.get(rel, [])
         for n, line in enumerate(path.read_text().splitlines(), 1):

@@ -60,32 +60,42 @@ function BigTile({ v, one, ctx, verdictSize }: { v: RobotView; one: boolean; ctx
   );
 }
 
-/** 4–9 robots. */
+/** 4–9 robots: name and state, then protocol, mode and run by; the reason only when it isn't OK; task; battery. */
 function GridTile({ v, ctx }: { v: RobotView; ctx: PanelContext }) {
   const r = v.r;
+  const bat = Number.parseFloat(String(v.battery));
   return (
     <div className={`ftile ftile--grid tile-v-${v.key} ${v.unconfirmed ? "is-stop-failed" : ""}`} role="button" tabIndex={0}
       data-robot={r.name} data-health={v.health} data-task={r.task.state} onClick={() => ctx.openMap(r.name)}
       onKeyDown={(e) => e.key === "Enter" && ctx.openMap(r.name)}>
       <div className="ftile__head">
         <div className="ftile__id"><span className="ftile__name mono">{r.name}</span>{v.paused && <Paused v={v} sm />}</div>
-        <div className="ftile__tags">
+        <span className={`ftile__state v-${v.unconfirmed ? "fault" : v.key} ${v.dim ? "is-dim" : ""}`} data-testid="tile-verdict">
           {v.fresh && <span className={`ftile__fresh ${ctx.disc ? "text-1" : "text-3"}`} data-testid="fresh">{v.fresh}</span>}
-          <span className="badge-protocol badge-protocol--grid" data-protocol={r.protocol}>{PROTOCOL[r.protocol]}</span>
-          <ModeBadge r={r} size="grid" />
-        </div>
+          <span>{v.glyph}</span>{v.word}
+        </span>
       </div>
-      <div className="ftile__mid">
-        <span className={`ftile__verdict v-${v.key} ${v.dim ? "is-dim" : ""}`}><span className="mono">{v.glyph}</span>{v.word}</span>
-        {v.hasReason && <span className={`ftile__reason ${v.unconfirmed ? "tone-fault strong" : ""}`}>{v.shownReason}</span>}
+      <div className="ftile__tags">
+        <span className="badge-protocol badge-protocol--grid" data-protocol={r.protocol}>{PROTOCOL[r.protocol]}</span>
+        <ModeBadge r={r} size="grid" />
+        <span className="badge-runby">Run by {runByShown(r)}</span>
+      </div>
+      {(v.hasReason || v.pauseNote) && (
+        <div className="ftile__mid">
+          {v.hasReason && <span className={`ftile__reason v-${v.unconfirmed ? "fault" : v.key} ${v.unconfirmed ? "strong" : ""}`}>{v.shownReason}</span>}
           {v.pauseNote && <span className="xsmall text-2" data-testid="paused-note">❚❚ {v.pauseNote}</span>}
+        </div>
+      )}
+      <div className={`ftile__task ${v.dim ? "is-dim" : ""}`}>
+        <span className="ftile__t1">{v.t1}</span>
+        <TaskLine v={v} size="grid" />
       </div>
       <div className={`ftile__foot ${v.dim ? "is-dim" : ""}`}>
-        <span className={`ftile__batnum ${v.batteryLow ? "tone-warn" : ""}`} data-testid="battery">{v.battery}<span className="ftile__pct"> %</span></span>
-        <div className="ftile__task">
-          <span className="ftile__t1">{v.t1}</span>
-          <TaskLine v={v} size="grid" />
+        <div className="ftile__batrow">
+          <span className="microlabel microlabel--sm">Battery</span>
+          <span className={`ftile__batnum ${v.batteryLow ? "tone-warn" : ""}`} data-testid="battery">{v.battery}<span className="ftile__pct"> %</span></span>
         </div>
+        <div className={`ftile__bar ${v.batteryLow ? "is-low" : ""}`}><div style={{ width: `${Number.isFinite(bat) ? Math.max(0, Math.min(100, bat)) : 0}%` }} /></div>
       </div>
     </div>
   );
@@ -189,10 +199,24 @@ export function Fleet({ ctx }: { ctx: PanelContext }) {
   const count = `${n} ROBOT${n === 1 ? "" : "S"}`;
   const capped = ctx.state.notShown.length > 0;
   const license = plugin.license?.(ctx) ?? (capped ? "Core · free · 3 robots" : "Core · free");
+  const all = ctx.robots;
+  const k = (keys: string[]) => all.filter((x) => keys.includes(x.key)).length;
+  const sum = [{ g: "◆", n: k(["fault"]), w: "fault", t: "fault" }, { g: "▲", n: k(["warn"]), w: "warning", t: "warn" },
+    { g: "●", n: k(["ok"]), w: "OK", t: "text-2" }, { g: "◌", n: k(["stale"]), w: "stale", t: "text-3" },
+    { g: "⊘", n: k(["offline"]), w: "offline", t: "text-3" }, { g: "◌", n: k(["waiting"]), w: "no data yet", t: "text-3" }]
+    .filter((x) => x.n > 0 || x.w === "OK");
   return (
     <div className="fleet">
       <div className="fleet__head">
-        <div className="fleet__count"><span className="microlabel">FLEET · {count}</span><span className="mono xsmall text-3">{license}</span></div>
+        <div className="fleet__title">
+          <h1 className="page-title" style={{ margin: 0 }}>Fleet</h1>
+          <span className="fleet__sum" data-testid="fleet-summary">
+            {sum.map((x, i) => (
+              <span key={x.w} className={`tone-${x.t}`}>{i > 0 && <span className="text-3">· </span>}{x.g} {x.n} {x.w === "OK" ? "OK" : `${x.w}${x.n !== 1 && (x.w === "warning" || x.w === "fault") ? "s" : ""}`}</span>
+            ))}
+          </span>
+          <div className="fleet__count"><span className="microlabel">FLEET · {count}</span><span className="mono xsmall text-3">{license}</span></div>
+        </div>
         {n > 3 && (
           <div className="segment" role="group" aria-label="Fleet layout">
             {(["grid", "list"] as const).map((m) => (
@@ -211,6 +235,7 @@ export function Fleet({ ctx }: { ctx: PanelContext }) {
       {!big && !rows && <div className="fleet__grid">{robots.map((v) => <GridTile key={v.r.name} v={v} ctx={ctx} />)}</div>}
       {rows && <ListRows ctx={ctx} robots={robots} />}
       <CapRow ctx={ctx} />
+      {!rows && <span className="ftile__note">Faults and warnings first · tap a robot to see it on the map</span>}
     </div>
   );
 }

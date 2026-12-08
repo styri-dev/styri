@@ -214,34 +214,42 @@ export function RobotPage({ ctx, name, back }: { ctx: PanelContext; name: string
   const r = v.r;
   const snap = state.snapshots[r.index];
   const showCol = access.control;
-  const cols = phone ? 2 : (wide && showCol) || (!showCol && width >= 1100) ? 6 : 3;
+  const cols = phone ? 2 : width >= 1100 && (wide || !showCol) ? 6 : 3;
   const reason = v.key !== "ok" || r.off_graph != null ? (v.reason || r.reason) : "";
   const backTo = back === "map" ? "Map" : "Fleet";
+  const maker = [r.vendor, r.model].filter(Boolean).join(" ");
   return (
     <div className="detail" style={phone && showCol ? { paddingBottom: ui.sheetH + 16 } : undefined} data-testid="robot-page">
       <div className="detail__in">
-        <div className="detail__head">
-          <button type="button" className="btn-back" onClick={() => ctx.go(back === "map" ? "map" : "fleet")}>← {backTo}</button>
-          <span className="detail__name mono">{r.name}</span>
-          <span className="badge-protocol" data-protocol={r.protocol}>{PROTOCOL[r.protocol]}</span>
-          <ModeBadge r={r} />
-          {v.paused && <span className="chip-paused chip-paused--detail" title={v.pausedText?.long} data-testid="paused">❚❚ {v.pausedText?.short}</span>}
-          <span className="small text-3">{[r.vendor, r.model].filter(Boolean).join(" · ")}</span>
+        <div className={`detail__verdict tile-v-${v.key} ${v.unconfirmed ? "is-stop-failed" : ""}`} data-testid="verdict" data-health={v.health} aria-live="polite">
+        <div className="detail__top">
+          <nav className="detail__crumb" aria-label="Breadcrumb">
+            <button type="button" className="btn-back" onClick={() => ctx.go(back === "map" ? "map" : "fleet", undefined, ui.drive)}>← {backTo}</button>
+            <span>/ Robots / {r.name}</span>
+          </nav>
+          <div className="detail__head">
+            <h1 className="detail__name">{r.name}</h1>
+            <span className={`verdict__word v-${v.key}`} data-testid="verdict-word"><span className="mono">{v.glyph}</span>{v.word}</span>
+            {v.fresh && <span className={`mono small ${ctx.disc ? "text-1" : "text-3"}`}>{v.fresh}</span>}
+          </div>
+          <div className="detail__meta">
+            <span className="badge-protocol" data-protocol={r.protocol}>{PROTOCOL[r.protocol]}</span>
+            <ModeBadge r={r} />
+            {v.paused && <span className="chip-paused chip-paused--detail" title={v.pausedText?.long} data-testid="paused">❚❚ {v.pausedText?.short}</span>}
+            <span className="small text-3">{[maker, `run by ${runByShown(r)}`].filter(Boolean).join(" · ")}</span>
+          </div>
         </div>
-        <div className={`verdict tile-v-${v.key} ${v.unconfirmed ? "is-stop-failed" : ""}`} data-testid="verdict" data-health={v.health} aria-live="polite">
-          <span className={`verdict__word v-${v.key}`}><span className="mono">{v.glyph}</span>{v.word}</span>
-          {reason && <span className="verdict__reason">{reason}</span>}
-          {v.fresh && <span className={`mono small ${ctx.disc ? "text-1" : "text-3"}`}>{v.fresh}</span>}
+        {reason && <div className="verdict"><span className="verdict__reason">{reason}</span></div>}
         </div>
         {access.auth && <ModePanel ctx={ctx} r={r} />}
         {ctx.plugin.robotTools?.(ctx, r)}
         {!ctx.disc && <MappingBanner rows={snap?.mappings ?? []} />}
         <div className="vitals" style={{ gridTemplateColumns: `repeat(${cols},minmax(0,1fr))` }}>
-          {vitals(v, snap).map((t) => (
+          {vitals(v, snap).slice(0, 6).map((t) => (
             <div key={t.label} className={`vital ${t.warn ? "is-warn" : ""}`} data-label={t.label} title={t.source ?? undefined}>
               <span className="vital__label">{t.warn && "▲ "}{t.label}</span>
               <span className={`vital__value ${v.dim ? "is-dim" : ""}`}>{t.value}<span className="unit"> {t.unit}</span></span>
-              {t.bar != null && <div className="meter meter--thin"><div style={{ width: `${t.bar}%`, background: v.batteryLow ? "var(--caution-500)" : "var(--text-2)" }} /></div>}
+              {t.bar != null && <div className="meter meter--thin"><div style={{ width: `${t.bar}%`, background: v.batteryLow ? "var(--warn)" : "var(--text-2)" }} /></div>}
             </div>
           ))}
         </div>

@@ -107,6 +107,7 @@ label(3.0, 5.0, "RACK ROWS 1–3")
 label(-2.0, -0.55, "INBOUND")
 label(4.1, -1.9, "DOCKS")
 label(12.3, -0.55, "OUTBOUND")
+label(-1.95, 1.35, "CHARGERS")
 
 W, H = round((X1 - X0) / RES), round((Y1 - Y0) / RES)
 svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {px(X1)} {py(Y0)}">\n'

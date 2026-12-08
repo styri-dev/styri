@@ -1,0 +1,96 @@
+/* Styri v4 colour tokens. Light is the default; dark via [data-theme="dark"] on any ancestor.
+   Rule: colour means state. Neutrals carry the interface; red/amber/green only when something needs a person. */
+:root, [data-theme="light"] {
+  /* Surfaces */
+  --bg: #ECEDEF;            /* page / app background */
+  --surface: #FFFFFF;       /* panels, cards, map paper */
+  --surface-2: #F6F7F8;     /* nested panel, incident body, joystick pad */
+  --plate: #E2E4E8;         /* tinted plate that cards float on */
+  --grid: #EEF0F2;          /* map grid, zones, quiet fills */
+
+  /* Ink */
+  --ink: #111318;           /* primary text, strong rules, primary button */
+  --text-2: #3B3F46;        /* body text */
+  --text-3: #555A63;        /* labels, captions, secondary values */
+  --on-ink: #ECEDEF;        /* text on --ink */
+
+  /* Lines */
+  --line-strong: #111318;   /* section rules, table frame */
+  --line: #BFC3C9;          /* hairlines between rows */
+  --line-soft: #DCDFE3;     /* inside cards */
+
+  /* Accent: links, focus, routes. Not for buttons. */
+  --accent: #1747A6;
+  --focus: #1747A6;
+
+  /* State (never decorative) */
+  --fault: #D7261E;  --fault-ink: #A61B14;  --fault-bg: #FBEDEC;
+  --warn: #A86F0C;   --warn-ink: #8A5A06;   --warn-bg: #FBF3E3;
+  --warn-solid: #8A5A06;  --on-warn: #FFFFFF;  --on-fault: #FFFFFF;   /* filled tags and badges */
+  --ok: #1F7A4D;     --ok-ink: #1A6A43;     --ok-bg: #E8F4EE;
+  --stale: #737A84;
+
+  /* Operator stop is a control, not a status: its own token */
+  --opstop: #B81E17;  --opstop-press: #9A1812;  --opstop-ink: #FFFFFF;
+
+  /* Quiet layer: shapes only (normal robots on the map, instrument rings). Never for text. */
+  --quiet: #737A84;
+  --ring: #B3B8BF;
+
+  /* Inverted block (quickstart, integrator band) */
+  --inv-bg: #111318;  --inv-fg: #ECEDEF;  --inv-muted: #A3A8B0;  --inv-line: #3B3F46;
+
+  /* Elevation: one lift, only for cards floating over a map or plate */
+  --shadow-lift: 0 1px 2px rgba(17,19,24,0.06), 0 24px 48px -28px rgba(17,19,24,0.28);
+
+  /* Map */
+  --map-floor: #FFFFFF;
+  --map-aisle: #F6F7F8;
+  --map-aisle-mark: #DCDFE3;
+  --map-rack: #EEF0F2;
+  --map-rack-line: #DCDFE3;
+  --map-zone: #EEF0F2;
+  --map-wall: #BFC3C9;
+}
+[data-theme="dark"] {
+  --bg: #0B0D10;
+  --surface: #13161B;
+  --surface-2: #181C22;
+  --plate: #101317;
+  --grid: #171A1F;
+
+  --ink: #E9EBEE;
+  --text-2: #C2C7CE;
+  --text-3: #959BA5;
+  --on-ink: #0B0D10;
+
+  --line-strong: #E9EBEE;
+  --line: #2C3038;
+  --line-soft: #1F232A;
+
+  --accent: #8CB8FF;
+  --focus: #8CB8FF;
+
+  --fault: #F0473D;  --fault-ink: #FF8A80;  --fault-bg: rgba(240,71,61,0.12);
+  --warn: #F2C14E;   --warn-ink: #F2C14E;   --warn-bg: rgba(242,193,78,0.10);
+  --warn-solid: #F2C14E;  --on-warn: #111318;  --on-fault: #FFFFFF;
+  --ok: #4FD18B;     --ok-ink: #4FD18B;     --ok-bg: rgba(79,209,139,0.10);
+  --stale: #8A919B;
+
+  --opstop: #C92A20;  --opstop-press: #AD231B;  --opstop-ink: #FFFFFF;
+
+  --quiet: #A3AAB5;
+  --ring: #4E5560;
+
+  --inv-bg: #E9EBEE;  --inv-fg: #0B0D10;  --inv-muted: #4A4F58;  --inv-line: #BFC3C9;
+
+  --shadow-lift: 0 1px 0 rgba(255,255,255,0.04) inset, 0 24px 48px -28px rgba(0,0,0,0.8);
+
+  --map-floor: #13161B;
+  --map-aisle: #181C22;
+  --map-aisle-mark: #2C3038;
+  --map-rack: #171A1F;
+  --map-rack-line: #252A31;
+  --map-zone: #171A1F;
+  --map-wall: #3A3F48;
+}

@@ -119,7 +119,7 @@ export function Joystick({ robot, send, phone }: { robot: RobotModel; send: Pane
   return (
     <div className="drive">
       <div className="drive__speed">
-        <span className="microlabel microlabel--sm">SPEED</span>
+        <span className="microlabel microlabel--sm">SPEED MODE</span>
         <div className="segment" role="radiogroup" aria-label="Speed" data-testid="drive-speed">
           {SPEEDS.map(([label, f]) => (
             <button key={label} type="button" role="radio" aria-checked={speed === f} className={speed === f ? "is-on" : ""}

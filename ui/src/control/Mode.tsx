@@ -3,7 +3,7 @@ import type { RobotModel } from "../bridge";
 /** Listen: Styri watches and sends this robot nothing; another system gives it its orders. Control: Styri may command it. */
 export const MODE_WORD = { listen: "Listen", control: "Control" } as const;
 export const MODE_LETTER = { listen: "L", control: "C" } as const;
-export const LISTEN_NOTE = "Listen only: another system controls this robot. Styri sends it nothing.";
+export const LISTEN_NOTE = "Listen: another system gives this robot its orders. Styri sends it nothing, on any path; use that system or the robot's own controls to stop it.";
 
 export const modeOf = (r: RobotModel) => r.control_mode ?? "listen";
 

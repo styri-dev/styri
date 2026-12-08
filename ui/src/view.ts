@@ -32,8 +32,8 @@ export function pausedBy(r: RobotModel): { short: string; long: string } {
 export const PROTOCOL = { ros2: "ROS 2", vda5050: "VDA 5050" } as const;
 
 export const HARDWARE_STOP: Partial<Record<StopStatus, string>> = {
-  no_reply: "No reply from robot — use the robot's own hardware stop",
-  not_confirmed: "Stop NOT confirmed: still moving — use the robot's own hardware stop",
+  no_reply: "No reply from robot — use the robot's own stop button",
+  not_confirmed: "Stop NOT confirmed: still moving — use the robot's own stop button",
 };
 const SHORT_UNCONFIRMED: Partial<Record<StopStatus, string>> = { no_reply: "No reply from robot", not_confirmed: "Stop NOT confirmed" };
 

@@ -34,7 +34,7 @@ async function setMode(page: Page, robot: string, mode: "listen" | "control") {
   expect(reply.type).toBe("ack");
 }
 
-test("the filter: counts by mode, only that mode's robots, search, and the same filter on the Map", async ({ page }) => {
+test("the filter: counts by mode, only that mode's robots, and the Map's Exceptions / All robots switch", async ({ page }) => {
   await page.goto("/#fleet");
   await login(page);
   await setMode(page, "agv-08", "listen");
@@ -50,24 +50,11 @@ test("the filter: counts by mode, only that mode's robots, search, and the same 
     await expect(page.locator('.ftile[data-robot="agv-08"]')).toBeVisible();
     await expect(filter.getByTestId("filter-note")).toContainText("1 of 3 shown");
 
-    // The Map's fleet column has the same filter, and keeps what was picked.
+    // v4: the Map has no fleet column; Exceptions / All robots decides what's labelled there.
     await page.goto("/#map");
-    const side = page.getByTestId("map-fleet");
-    await expect(side.locator('[data-filter="listen"]')).toHaveAttribute("aria-pressed", "true");
-    await expect(side.getByTestId("filter-count-control")).toHaveText("2");
-    await expect(side.locator("[data-pick]")).toHaveCount(1);
-    await side.locator('[data-filter="all"]').click();
-    await expect(side.locator("[data-pick]")).toHaveCount(3);
-
-    // Search, by name or vendor.
-    await side.getByLabel("Search robots").fill("acme");
-    await expect(side.locator("[data-pick]")).toHaveCount(2); // agv-07 and agv-08
-    await side.getByLabel("Search robots").fill("amr");
-    await expect(side.locator("[data-pick]")).toHaveText([/amr-01/]);
-    await side.getByLabel("Search robots").fill("nothing-like-this");
-    await expect(side.getByTestId("filter-none")).toBeVisible();
-    await side.getByTestId("filter-none").getByRole("button", { name: "Show all" }).click();
-    await expect(side.locator("[data-pick]")).toHaveCount(3);
+    await expect(page.getByTestId("map-mode").locator('[data-map-mode="exceptions"]')).toHaveAttribute("aria-pressed", "true");
+    await page.getByTestId("map-mode").locator('[data-map-mode="all"]').click();
+    for (const name of ["amr-01", "agv-07", "agv-08"]) await expect(page.locator(".maplabel", { hasText: name })).toHaveCount(1);
   } finally {
     await setMode(page, "agv-08", "control");
   }
