@@ -245,7 +245,7 @@ export function RobotPage({ ctx, name, back }: { ctx: PanelContext; name: string
         {ctx.plugin.robotTools?.(ctx, r)}
         {!ctx.disc && <MappingBanner rows={snap?.mappings ?? []} />}
         <div className="vitals" style={{ gridTemplateColumns: `repeat(${cols},minmax(0,1fr))` }}>
-          {vitals(v, snap).slice(0, 6).map((t) => (
+          {vitals(v, snap).map((t) => (
             <div key={t.label} className={`vital ${t.warn ? "is-warn" : ""}`} data-label={t.label} title={t.source ?? undefined}>
               <span className="vital__label">{t.warn && "▲ "}{t.label}</span>
               <span className={`vital__value ${v.dim ? "is-dim" : ""}`}>{t.value}<span className="unit"> {t.unit}</span></span>
