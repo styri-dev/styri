@@ -174,7 +174,7 @@ export function RobotCard({ ctx, v, where, ref }: { ctx: PanelContext; v: RobotV
   const cause = showCause ? (plugin.cardCause ? plugin.cardCause(ctx, v) : <CauseTease ctx={ctx} />) : null;
   const why = where === "map" && !collapsed && !drive && !ui.send && v.held ? <WhyWaiting ctx={ctx} held={v.held} /> : null;
   const vit = [{ l: "BATTERY", v: v.battery, u: "%", warn: v.batteryLow }, { l: "SPEED", v: v.speed, u: "m/s", warn: false },
-    ...(v.cpu ? [{ l: "CPU", v: v.cpu.value.toFixed(0), u: "°C", warn: v.cpu.warn }] : [{ l: "MODE", v: listen ? "LISTEN" : "CONTROL", u: "", warn: false }])];
+    ...(v.cpu ? [{ l: "CPU TEMP", v: v.cpu.value.toFixed(0), u: "°C", warn: v.cpu.warn }] : [{ l: "MODE", v: listen ? "LISTEN" : "CONTROL", u: "", warn: false }])];
   // A Listen robot's note goes at the foot of the card: there's nothing to press.
   const noteAtFoot = listen && !notice && where === "map" && !collapsed;
   const lineInMain = shownLine && !noteAtFoot && !driveAway;

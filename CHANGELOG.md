@@ -1,6 +1,29 @@
 # Changelog
 
-## Unreleased (3.0.1)
+## 3.1.0-rc.1 (release candidate, from the v3 branch; 3.0.0 stays the default until 3.1 is final)
+
+3.1.0 is the v4 panel, plus the 3.0.1 fixes. What the panel does is unchanged: the same commands,
+roles, timeouts, stop steps, Listen rules and close-out fields.
+
+- **The v4 look on every screen.** New type and tokens, light and dark (theme in the user menu). The
+  map is drawn as a floor plan, with an Exceptions / All robots switch: a fault or a warning gets a
+  tag on a leader line (`◆ agv-102 | PATH BLOCKED`), a robot waiting behind another a dotted link to
+  it. The robot page has a drive dock.
+- **The map fills its height on tablets and phones.** Below 1100 px the floor zooms as far as it can
+  with every robot in view (tablet) or fills the pane centred on the faults (phone); Fit all shows
+  the whole floor again.
+- **Stop all shows a chip per robot**, ■ Stopped or ◆ NOT confirmed, on every banner.
+- **Robot names keep their case** in map tags, links and the breadcrumb (`WAITING BEHIND agv-102`).
+- **Waiting behind survives a restart.** Which robots stopped, and when, is kept in `holds.json`
+  next to the audit log. After a restart, a robot still stopped stays the first to stop until it
+  moves. Without a writable folder Styri works as before.
+- **One word for offline.** The header counts offline robots as offline, as Fleet does (it said
+  stale).
+- **"CPU temp"** on the map card, as on the robot page (it said CPU).
+- Docs: TROUBLESHOOTING explains why Styri is listed as a publisher on a Listen robot's `cmd_vel`.
+  README: v4 screenshots.
+
+From 3.0.1, not released on its own:
 
 - **Listen or control has room to breathe.** On a robot's page, the Switch button sits 24 px below
   Run by, and the panel has 20 px below the button. Before, the button sat right under Run by and almost

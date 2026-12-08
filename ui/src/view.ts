@@ -216,7 +216,7 @@ export interface RobotView {
   side: string; // the one line a narrow row has room for
   sideTone: "text-2" | VerdictKey;
   listVerdict: string;
-  vitals: Vital[]; // SPEED, CPU and whichever other is closest to its limit
+  vitals: Vital[]; // SPEED, CPU temp and whichever other is closest to its limit
   speed: string;
   cpu: { value: number; source: string | null; warn: boolean } | null;
   nextNode?: string;
@@ -314,7 +314,7 @@ export function robotView(r: RobotModel, env: RobotEnv): RobotView {
     ? { value: cpuTile.value, source: cpuTile.source, warn: cpuTile.level !== "ok" } : null;
   const speedValue = r.velocity ? Math.abs(r.velocity.linear) : null;
   const vitals: Vital[] = [{ label: "SPEED", value: speedValue == null ? "—" : speedValue.toFixed(1), unit: "m/s" }];
-  if (cpu) vitals.push({ label: "CPU", value: cpu.value.toFixed(0), unit: "°C", warn: cpu.warn });
+  if (cpu) vitals.push({ label: "CPU temp", value: cpu.value.toFixed(0), unit: "°C", warn: cpu.warn });
   // Then whatever is closest to its limit: a value already flagged first, then the voltage.
   const min = state.hello?.min_voltage;
   const rest: Vital[] = (snap?.fields ?? []).filter((f) => typeof f.value === "number")
