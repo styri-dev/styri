@@ -5,9 +5,9 @@
 Styri — one offline operator panel for ROS 2 and VDA 5050 robots. See, send and stop a mixed fleet from any browser on site. No cloud, no account. Free for up to 3 robots.
 
 <p align="center">
-  <a href="https://styri.dev/video/styri-demo.mp4"><img src="docs/media/demo.gif" alt="Styri panel: send a robot on the map, drive it from the browser, use Operator stop on one robot, then hold Stop all until every robot confirms" width="800"></a>
+  <a href="https://styri.dev/video/styri-one-view-across-every-system.mp4"><img src="docs/media/demo.gif" alt="Styri panel: send a robot on the map, drive it from the browser, use Operator stop on one robot, then hold Stop all until every robot confirms" width="800"></a>
 </p>
-<p align="center"><sub><a href="https://styri.dev/video/styri-demo.mp4">Watch the 1-minute demo with sound.</a> Simulated robots and site shown.</sub></p>
+<p align="center"><sub><a href="https://styri.dev/video/styri-one-view-across-every-system.mp4">Watch the 1-minute demo with sound.</a> Simulated robots and site shown.</sub></p>
 
 ## Quickstart
 
