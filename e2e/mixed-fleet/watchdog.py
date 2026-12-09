@@ -5,6 +5,9 @@ Run inside the Styri container of examples/mixed-fleet:
 
 Each run drives at 15 Hz, then kills the socket, or goes silent, or lets go, and
 times the first zero velocity seen on the topic. Limit: 500 ms, every run.
+
+Before the timed runs, an untimed warm-up drive must show up on the topic, so a
+probe that hasn't matched Styri's publisher yet can't fail the first run.
 """
 
 import asyncio
@@ -58,7 +61,37 @@ async def first_zero(since):
         if zero is not None:
             return zero - since
         await asyncio.sleep(0.002)
-    sys.exit("FAIL no zero velocity within 2 s")
+    sys.exit(f"FAIL no zero velocity within 2 s ({sum(t >= since for t, _ in seen)} messages on {TOPIC} in that time)")
+
+
+async def errors(ws, wait=0.3):
+    """Error replies waiting on the socket: TELEOP answers only when it refuses."""
+    found = []
+    try:
+        while True:
+            msg = json.loads(await asyncio.wait_for(ws.recv(), wait))
+            if msg.get("type") == "error":
+                found.append(msg.get("error"))
+    except Exception:  # the wait ran out, or the socket closed
+        return found
+
+
+async def ready():
+    """Untimed: drive and let go until the probe sees it on the topic, so discovery is done."""
+    deadline = time.monotonic() + 30
+    refused = []
+    while time.monotonic() < deadline:
+        start = time.monotonic()
+        ws = await session()
+        await drive(ws)
+        await release(ws)
+        refused = await errors(ws)
+        await ws.close()
+        if any(t >= start for t, _ in seen):
+            await asyncio.sleep(0.5)
+            return
+        await asyncio.sleep(0.5)
+    sys.exit(f"FAIL nothing on {TOPIC} in 30 s of warm-up drives (refused: {refused or 'no'})")
 
 
 async def kill(ws):
@@ -93,7 +126,7 @@ async def measure(name, end):
 
 
 async def main():
-    await asyncio.sleep(2)  # discovery
+    await ready()
     # Five wrong tries would lock out; these are right, so the limit doesn't apply.
     worst = [await measure("socket kill", kill), await measure("silence", silence), await measure("release", release)]
     if max(worst) > LIMIT:
