@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.1.0
+
+3.1.0-rc.1, released as is: only the version changed. Everything below, from 3.1.0-rc.1, is in 3.1.0. Not in it:
+the order of commands in a robot's history when two have the same timestamp (still as in 3.0.0).
+
 ## 3.1.0-rc.1 (release candidate, from the v3 branch; 3.0.0 stays the default until 3.1 is final)
 
 3.1.0 is the v4 panel, plus the 3.0.1 fixes. What the panel does is unchanged: the same commands,
