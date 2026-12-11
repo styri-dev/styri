@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { PanelContext } from "../App";
 import { Spinner } from "../control/Header";
-import { ModeBadge, MODE_WORD, modeOf, RUN_BY_CONFLICT_NOTE, RUN_BY_NOT_SET, runByShown } from "../control/Mode";
+import { ModeBadge, MODE_WORD, modeOf, OtherMap, RUN_BY_CONFLICT_NOTE, RUN_BY_NOT_SET, runByShown } from "../control/Mode";
 import { TaskLine } from "../control/RobotCard";
 import { FleetFilter, NoneShown, useFiltered } from "../control/FleetFilter";
 import { PROTOCOL, type RobotView } from "../view";
@@ -28,6 +28,7 @@ function BigTile({ v, one, ctx, verdictSize }: { v: RobotView; one: boolean; ctx
           <span className="badge-runby" data-testid="big-run-by">Run by {runByShown(r)}</span>
         </div>
       </div>
+      {r.other_map && <div className="ftile__othermap"><OtherMap r={r} /></div>}
       <div className="ftile__body">
         <div className="ftile__left">
           <span className={`ftile__verdict v-${v.key} ${v.dim ? "is-dim" : ""}`} style={{ fontSize: fit(verdictSize, v.word) }}><span className="mono">{v.glyph}</span>{v.word}</span>
@@ -81,6 +82,7 @@ function GridTile({ v, ctx }: { v: RobotView; ctx: PanelContext }) {
         <ModeBadge r={r} size="grid" />
         <span className="badge-runby">Run by {runByShown(r)}</span>
       </div>
+      {r.other_map && <div className="ftile__othermap"><OtherMap r={r} /></div>}
       {(v.hasReason || v.pauseNote) && (
         <div className="ftile__mid">
           {v.hasReason && <span className={`ftile__reason v-${v.unconfirmed ? "fault" : v.key} ${v.unconfirmed ? "strong" : ""}`}>{v.shownReason}</span>}
@@ -125,6 +127,7 @@ function ListRows({ ctx, robots }: { ctx: PanelContext; robots: RobotView[] }) {
           <span className="flist__two">
             <span className="flist__idline"><span className="mono flist__id">{v.r.name}</span><ModeBadge r={v.r} size="sm" />{v.paused && <span className="flist__paused" title={v.pausedText?.long} data-testid="paused">❚❚ Paused</span>}</span>
             <span className={`flist__side ellipsis ${v.sideTone === "text-2" ? "text-2" : `v-${v.sideTone}`}`}>{v.side}</span>
+            <OtherMap r={v.r} />
           </span>
           <span className={`mono flist__bat ${v.batteryLow ? "tone-warn" : ""}`}>{v.battery} %</span>
         </button>
@@ -140,6 +143,7 @@ function ListRows({ ctx, robots }: { ctx: PanelContext; robots: RobotView[] }) {
             {v.tk && <span className={`status status--sm tone-${v.tk.tone}`}><span className="mono">{v.tk.glyph}</span>{v.tk.label}{v.tk.spin && <Spinner />}</span>}
             {v.tk?.prog && <span className="mono xsmall text-3 nowrap">{v.tk.prog}</span>}
             {v.t2 && <span className="mono xsmall text-2 nowrap">{v.t2}</span>}
+            <OtherMap r={v.r} />
           </span>
           <span className="xsmall text-2 nowrap" data-protocol={v.r.protocol}><span className="mono">{PROTOCOL[v.r.protocol]}</span> · <span data-testid="mode-badge" data-mode={modeOf(v.r)}>{MODE_WORD[modeOf(v.r)]}</span></span>
           <RunByCell ctx={ctx} r={v.r} />

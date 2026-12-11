@@ -275,6 +275,23 @@ def off_graph(view: RobotView, pose: dict | None, graph: Graph | None, limit: fl
     return None if off is None else round(off, 1)
 
 
+def other_map(protocol: str, pose: dict | None, graph: Graph | None) -> str | None:
+    """The map a robot reports, when it isn't the site's: the panel lists it instead of drawing it on the floor plan.
+
+    VDA 5050: the site's maps are the map ids its graph uses; with no graph, every map is the site's.
+    ROS 2: the site's frame is `map` (a namespaced one like `amr01/map` too), the frame Styri sends goals in.
+    A robot that reports no map is on the site's, as before.
+    """
+    map_id = str((pose or {}).get("map_id") or "").strip()
+    if not map_id:
+        return None
+    if protocol == "ros2":
+        frame = map_id.strip("/")
+        return None if frame == "map" or frame.endswith("/map") else map_id
+    maps = graph.maps() if graph is not None else set()
+    return None if not maps or map_id in maps else map_id
+
+
 RUN_BY_STYRI = "Styri"
 RUN_BY_NOT_SET = "Not set"
 
@@ -306,7 +323,8 @@ def describe(view: RobotView, snap: dict, graph: Graph | None = None, off_limit:
         "last_seen": None if age is None else round(time.time() - age, 1), "stale": is_stale(view, snap),
         "online": live.online, "pose": pose, "velocity": live.velocity, "driving": live.driving, "paused": live.paused,
         "paused_by": live.paused_by if live.paused else None, "driver": live.driver,
-        "off_graph": off_graph(view, pose, graph, off_limit), "mode": live.mode, "load": live.load,
+        "off_graph": off_graph(view, pose, graph, off_limit), "other_map": other_map(robot.link.protocol, pose, graph),
+        "mode": live.mode, "load": live.load,
         "task": {"id": live.task_id, "state": "paused" if live.paused and live.task_state == "active" else live.task_state,
                  "last_node": live.last_node, "route": live.route, "nodes_total": live.route_total},
         "control_mode": view.control_mode, "capabilities": allowed(view),

@@ -175,7 +175,11 @@ function tagCause(v: RobotView, now: number): string {
 }
 
 function MapPane({ ctx }: { ctx: PanelContext }) {
-  const { state, ui, access, phone, robots } = ctx;
+  const { state, ui, access, phone } = ctx;
+  // A robot on another map isn't drawn: on this floor plan its position would be in the wrong place. Fleet and its
+  // card say which map it's on; it still counts, and still raises faults and incidents.
+  const robots = useMemo(() => ctx.robots.map((v) => (v.r.other_map ? { ...v, r: { ...v.r, pose: null } } : v)), [ctx.robots]);
+  const elsewhere = ctx.robots.filter((v) => v.r.other_map).length;
   const site = state.hello?.site;
   const [draft, setDraft] = useState<Graph | null>(null); // the graph being edited, until it's saved
   const [tool, setTool] = useState<Tool>("move");
@@ -642,6 +646,12 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
                   {m === "listen" ? "Listen: another system controls it" : "Control: Styri may command it"}
                 </span>
               ))}
+              {elsewhere > 0 && (
+                <span className="mapkey__item" data-testid="key-other-map">
+                  <span className="mapkey__mark" />
+                  {elsewhere} {elsewhere === 1 ? "robot" : "robots"} on another map: not drawn, see Fleet
+                </span>
+              )}
             </div>
           )}
         </div>

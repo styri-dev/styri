@@ -1,3 +1,6 @@
+import { execSync } from "node:child_process";
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 import { expect, type Page, test } from "@playwright/test";
 import { clean } from "./clean";
 
@@ -34,7 +37,7 @@ async function setMode(page: Page, robot: string, mode: "listen" | "control") {
   expect(reply.type).toBe("ack");
 }
 
-test("the filter: counts by mode, only that mode's robots, and the Map's Exceptions / All robots switch", async ({ page }) => {
+test("the filter: counts by mode, only that mode's robots, and the Map's Needs attention / All robots switch", async ({ page }) => {
   await page.goto("/#fleet");
   await login(page);
   await setMode(page, "agv-08", "listen");
@@ -182,4 +185,40 @@ test("Switch to control asks first when another system runs the robot, and not b
     await setRunBy(page, "agv-08", "");
     await setMode(page, "agv-08", "control");
   }
+});
+
+/** agv-08's simulator, restarted reporting this VDA 5050 map id (plant-a is the graph's). */
+function agv08OnMap(mapId: string) {
+  const demo = `${dirname(fileURLToPath(import.meta.url))}/../../examples/mixed-fleet`;
+  execSync("docker compose up -d agv-08", { cwd: demo, stdio: "ignore", timeout: 60_000, env: { ...process.env, AGV08_MAP_ID: mapId } });
+}
+
+test("a robot on another map is listed with its map, not drawn, and still counts", async ({ page }) => {
+  agv08OnMap("plant-b");
+  try {
+    await page.goto("/#fleet");
+    const tile = page.locator('.ftile[data-robot="agv-08"]');
+    await expect(tile.getByTestId("other-map")).toHaveText("On another map: plant-b", { timeout: 30_000 });
+    await expect(page.locator('.ftile[data-robot="agv-07"]').getByTestId("other-map")).toHaveCount(0);
+    await expect(page.getByText("3 robots", { exact: false }).first()).toBeVisible(); // still counted
+
+    await page.goto("/#map");
+    await expect(page.locator('.marker[data-robot="agv-07"]')).toBeVisible();
+    await expect(page.locator('.marker[data-robot="amr-01"]')).toBeVisible();
+    await expect(page.locator('.marker[data-robot="agv-08"]')).toHaveCount(0);
+    await page.getByTestId("map-key").click();
+    await expect(page.getByTestId("key-other-map")).toHaveText("1 robot on another map: not drawn, see Fleet");
+
+    // Its card, opened from Fleet, says where it is.
+    await page.goto("/#fleet");
+    await tile.click();
+    await expect(page.getByTestId("control-drawer").getByTestId("other-map")).toHaveText("On another map: plant-b");
+  } finally {
+    agv08OnMap("plant-a");
+  }
+  // Back on the site's map: drawn again, and no note.
+  await page.goto("/#map");
+  await expect(page.locator('.marker[data-robot="agv-08"]')).toBeVisible({ timeout: 30_000 });
+  await page.goto("/#fleet");
+  await expect(page.getByTestId("other-map")).toHaveCount(0);
 });
