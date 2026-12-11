@@ -25,6 +25,7 @@ function BigTile({ v, one, ctx, verdictSize }: { v: RobotView; one: boolean; ctx
         <div className="ftile__tags">
           <span className="badge-protocol" data-protocol={r.protocol}>{PROTOCOL[r.protocol]}</span>
           <ModeBadge r={r} />
+          <span className="badge-runby" data-testid="big-run-by">Run by {runByShown(r)}</span>
         </div>
       </div>
       <div className="ftile__body">

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { PanelContext } from "../App";
 import type { ActivityEvent } from "../bridge";
 import { clock, csv, download, eventTime } from "../format";
@@ -18,6 +18,7 @@ interface Row {
   kind?: string; // an event's kind
   level?: "fault" | "warn" | null; // a robot's own status (its error, a reading, an incident from it)
   source?: string;
+  seq?: number; // its place in the log it came from, oldest first: breaks a tie between rows with the same time
 }
 
 const isProblem = (r: Row) => r.kind === "warning" || !!r.level || (!!r.cmd && ["warn", "fault"].includes(r.cmd.tone));
@@ -26,6 +27,12 @@ export const isConnection = (r: Row) => r.kind === "connection" && r.source === 
 
 /** The status cell of an event. Colour only for a robot's own status: ◆ red fault, ▲ amber warning. */
 export const LEVEL = { fault: { g: "◆", w: "Fault", tone: "tone-fault" }, warn: { g: "▲", w: "Warning", tone: "tone-warn" } } as const;
+
+/** Newest first. Rows with the same time (a Stop all and each robot's stop, logged in the same millisecond) keep the
+ *  order they were logged in, newest first too, instead of falling back to oldest first. */
+export function sortNewestFirst<T extends { ts: number; seq?: number }>(rows: T[]): T[] {
+  return [...rows].sort((a, b) => b.ts - a.ts || (b.seq ?? 0) - (a.seq ?? 0));
+}
 
 function eventRow(e: ActivityEvent, names: Set<string>): Row {
   const [head, ...rest] = e.msg.split(" · ");
@@ -42,6 +49,33 @@ function Pick({ label, value, options, onChange }: { label: string; value: strin
         {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
       </select>
     </label>
+  );
+}
+
+/** One "Export ▾" button: JSONL (the audit log, logged in only) or CSV (the events shown). */
+function ExportMenu({ jsonl, onCsv }: { jsonl: string | null; onCsv: () => void }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const out = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("pointerdown", out);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("pointerdown", out); document.removeEventListener("keydown", esc); };
+  }, [open]);
+  return (
+    <div className="menu activity__export" ref={box}>
+      <button type="button" className="btn-outline" data-testid="export" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        Export<span className="text-3" aria-hidden="true">▾</span>
+      </button>
+      {open && (
+        <div className="menu__box menu__box--export" role="menu">
+          {jsonl && <a role="menuitem" href={jsonl} onClick={() => setOpen(false)}>JSONL</a>}
+          <button type="button" role="menuitem" onClick={() => { setOpen(false); onCsv(); }}>CSV</button>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -68,13 +102,13 @@ export function Activity({ ctx }: { ctx: PanelContext }) {
     const names = new Set((state.hello?.robots ?? []).map((r) => r.name));
     const commands: Row[] = (loggedIn ? state.audit : [])
       .filter((a) => !(a.command === "TELEOP" && (a.payload as any)?.event === "start"))
-      .map((a) => {
+      .map((a, seq) => {
         const { verb, cmd, note } = auditView(a, site);
-        return { key: `a${a.id}`, ts: Date.parse(a.time) / 1000, user: a.user ?? "—", robot: a.robot ?? "—", what: verb, cmd, note };
+        return { key: `a${a.id}`, ts: Date.parse(a.time) / 1000, user: a.user ?? "—", robot: a.robot ?? "—", what: verb, cmd, note, seq };
       });
     // Logged in, each stop has its own line: no need for the event as well.
-    const events = state.events.filter((e) => !(loggedIn && e.source === "control" && /Operator stop from/.test(e.msg))).map((e) => eventRow(e, names));
-    return [...commands, ...events].sort((a, b) => b.ts - a.ts);
+    const events = state.events.filter((e) => !(loggedIn && e.source === "control" && /Operator stop from/.test(e.msg))).map((e, seq) => ({ ...eventRow(e, names), seq: e.id ?? seq }));
+    return sortNewestFirst([...commands, ...events]);
   }, [state.audit, state.events, state.hello, loggedIn, site]);
 
   const shown = rows.filter((r) => (conns || !isConnection(r)) && (robot === "all" || r.robot === robot) && (user === "all" || r.user === user)
@@ -116,12 +150,7 @@ export function Activity({ ctx }: { ctx: PanelContext }) {
           <span>Show connections</span>
         </label>
         <span className="spacer" />
-        {!phone && (
-          <div className="activity__export">
-            {loggedIn && <a className="btn-outline" href={every ? "/audit.jsonl?every=1" : "/audit.jsonl"}>Export JSONL</a>}
-            <button type="button" className="btn-outline" onClick={exportCsv}>Export CSV</button>
-          </div>
-        )}
+        {!phone && <ExportMenu jsonl={loggedIn ? (every ? "/audit.jsonl?every=1" : "/audit.jsonl") : null} onCsv={exportCsv} />}
       </div>
       <div className="atable" data-testid="activity">
         {!phone && <div className="arow__grid arow__grid--head"><span>TIME</span><span>USER</span><span>ROBOT</span><span>COMMAND</span><span>STATUS</span></div>}

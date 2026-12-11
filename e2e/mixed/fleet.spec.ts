@@ -146,3 +146,40 @@ test("Run by: Styri in control, the label in listen, edited by an admin, shown a
     await setMode(page, "agv-08", "control");
   }
 });
+
+test("Switch to control asks first when another system runs the robot, and not by name when it's Styri or not set", async ({ page }) => {
+  await page.goto("/#fleet");
+  await login(page);
+  await setMode(page, "agv-08", "listen");
+  try {
+    // Run by another system: its name, and the conflict, before anything is sent.
+    await setRunBy(page, "agv-08", "Fleet manager");
+    await page.goto("/#robot/agv-08");
+    await expect(page.getByTestId("mode-panel")).toHaveAttribute("data-mode", "listen");
+    await page.getByTestId("mode-change").click();
+    await expect(page.getByTestId("mode-conflict")).toHaveText("agv-08 is run by Fleet manager. Commands from Styri may conflict with it. Switch to control?");
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect(page.getByTestId("mode-confirm")).toHaveCount(0);
+    await page.waitForTimeout(1000);
+    await expect(page.getByTestId("mode-panel")).toHaveAttribute("data-mode", "listen"); // Cancel sends nothing
+
+    // Confirmed, it switches.
+    await page.getByTestId("mode-change").click();
+    await page.getByTestId("mode-yes").click();
+    await expect(page.getByTestId("mode-panel")).toHaveAttribute("data-mode", "control");
+
+    // Run by Styri, or not set: no named conflict, just the usual question.
+    for (const label of ["Styri", ""]) {
+      await setMode(page, "agv-08", "listen");
+      await setRunBy(page, "agv-08", label);
+      await page.goto("/#robot/agv-08");
+      await page.getByTestId("mode-change").click();
+      await expect(page.getByTestId("mode-confirm")).toContainText("Switch agv-08 to control?");
+      await expect(page.getByTestId("mode-conflict")).toHaveCount(0);
+      await page.getByRole("button", { name: "Cancel" }).click();
+    }
+  } finally {
+    await setRunBy(page, "agv-08", "");
+    await setMode(page, "agv-08", "control");
+  }
+});

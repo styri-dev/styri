@@ -106,9 +106,10 @@ test("activity log filters and exports CSV", async ({ page }) => {
   expect(new Set(kinds)).toEqual(new Set(["warning"]));
 
   await page.getByLabel("Status").selectOption("all");
+  await page.getByTestId("export").click();
   const [download] = await Promise.all([
     page.waitForEvent("download"),
-    page.getByRole("button", { name: "Export CSV" }).click(),
+    page.getByRole("menuitem", { name: "CSV" }).click(),
   ]);
   const csv = await readFile((await download.path())!, "utf8");
   expect(csv.split("\n")[0]).toBe('"timestamp","type","event","source"');

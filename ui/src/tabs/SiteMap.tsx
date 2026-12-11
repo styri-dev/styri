@@ -50,7 +50,7 @@ function boundsOf(nodes: GraphNode[], robots: RobotModel[], bg: { scale: number;
 /** A robot's footprint: a rounded box with a nose for its heading. Colour is the verdict; the selected one is ink
  *  with an accent ring. `w` is the footprint's length in pixels. */
 export function Marker({ kind, selected, unconfirmed, outline, w = 30, heading = 0, size = 56 }: {
-  protocol?: "ros2" | "vda5050"; kind: VerdictKey; selected?: boolean; unconfirmed?: boolean; outline?: boolean; w?: number; heading?: number; size?: number;
+  kind: VerdictKey; selected?: boolean; unconfirmed?: boolean; outline?: boolean; w?: number; heading?: number; size?: number;
 }) {
   const ghost = kind === "stale" || kind === "waiting";
   const h = w * 0.625, rx = w / 8;
@@ -117,11 +117,11 @@ export function floorMarkup(svgText: string): { viewBox: string; body: string; w
   return { viewBox: vb.join(" "), body: new XMLSerializer().serializeToString(out.documentElement).replace(/^<g[^>]*>|<\/g>$/g, ""), width: vb[2] };
 }
 
-const KEY: { protocol: "ros2" | "vda5050"; kind: VerdictKey; label: string; inner?: string; outline?: boolean }[] = [
-  { protocol: "ros2", kind: "ok", label: "ROS 2" }, { protocol: "vda5050", kind: "ok", label: "VDA 5050" },
-  { protocol: "vda5050", kind: "ok", label: "Paused", inner: "❚❚" }, { protocol: "ros2", kind: "stale", label: "Stale" },
-  { protocol: "vda5050", kind: "offline", label: "Offline", inner: "⊘" }, { protocol: "vda5050", kind: "warn", label: "Off graph", outline: true },
-  { protocol: "ros2", kind: "warn", label: "Warning" }, { protocol: "vda5050", kind: "fault", label: "Fault" },
+const KEY: { kind: VerdictKey; label: string; inner?: string; outline?: boolean }[] = [
+  { kind: "ok", label: "OK" },
+  { kind: "ok", label: "Paused", inner: "❚❚" }, { kind: "stale", label: "Stale" },
+  { kind: "offline", label: "Offline", inner: "⊘" }, { kind: "warn", label: "Off graph", outline: true },
+  { kind: "warn", label: "Warning" }, { kind: "fault", label: "Fault" },
 ];
 
 function NoMap({ ctx }: { ctx: PanelContext }) {
@@ -410,26 +410,31 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
   const at = (units: number, min: number) => Math.max(min, units * u);
   const exception = (v: RobotView) => v.unconfirmed || v.key === "fault" || v.key === "warn";
   const chipped = (v: RobotView) => mode === "all" || v.r.name === ui.sel || v.key === "stale" || v.key === "offline" || v.key === "waiting" || v.driven;
-  if (!editing && !send) boxes.push(phone ? { x: 0, y: visH - 92, w: 240, h: 92 } : { x: 0, y: 0, w: 260, h: 64 }); // Exceptions / All robots
+  if (!editing && !send) boxes.push(phone ? { x: 0, y: visH - 92, w: 240, h: 92 } : { x: 0, y: 0, w: 300, h: 64 }); // Needs attention / All robots
 
   const order = [...placed].sort((a, b) => Number(b.r.name === ui.sel) - Number(a.r.name === ui.sel) || Number(exception(b)) - Number(exception(a)));
   order.forEach((v) => boxes.push({ x: X(v.r.pose!.x) - fpW / 2, y: Y(v.r.pose!.y) - fpW / 2, w: fpW, h: fpW }));
   const labels: Label[] = [];
   const tags: Tag[] = [];
+  const cramped = sheetOn; // a phone with a robot card up
   const staleAge = (v: RobotView) => (v.r.last_seen ? ` · ${Math.round(ctx.now / 1000 - v.r.last_seen)} s` : "");
   order.forEach((v) => {
     const x = X(v.r.pose!.x), y = Y(v.r.pose!.y), mine = v.r.name === ui.sel;
     if (exception(v) && !editing) {
       // A segmented tag on a leader line: ◆ name | CAUSE. The largest text on the map.
       const tone = v.unconfirmed || v.key === "fault" ? "fault" : "warn";
-      const nameSize = at(36, 14), causeSize = at(30, 12);
+      const nameSize = at(27, 14), causeSize = at(22.5, 12); // a quarter smaller than 3.1.0 (36, 30); the minimums keep it readable on a tablet
       const name = `${v.unconfirmed ? "◆" : v.glyph} ${v.r.name}`;
       const cause = tagCause(v, ctx.now);
       const nw = name.length * 0.63 * nameSize + 0.9 * nameSize, cw = cause.length * 0.63 * causeSize + causeSize + 4; // mono 0.6 em plus letter-spacing
-      const w = nw + cw, h = nameSize * 1.5, gap = at(56, 20);
+      const w = nw + cw, h = nameSize * 1.5, gap = at(42, 20);
       const inside = (q: Box) => ({ ...q, x: Math.min(Math.max(8, q.x), Math.max(8, mw - q.w - 8)), y: Math.min(Math.max(8, q.y), Math.max(8, visH - q.h - 8)) });
       const tries = [[x - nw / 2 - 6, y - gap - h], [x - nw / 2 - 6, y + gap], [x + gap, y - h / 2], [x - gap - w, y - h / 2]].map(([a, b]) => inside({ x: a, y: b, w, h }));
-      const b = tries.find((q) => !hit(q)) ?? tries[0];
+      const free = tries.find((q) => !hit(q));
+      // On a phone with a card open the strip above it is short: a tag with no free place is left out rather than
+      // drawn over another (the marker keeps its colour; the tag is back when the card closes). The robot's own stays.
+      if (!free && cramped && !mine) return;
+      const b = free ?? tries[0];
       boxes.push(b);
       tags.push({ ...b, name, cause, tone, nameSize, causeSize, nw, rx: x, ry: y, sel: mine, opacity: focus && !mine ? 0.75 : 1 });
       return;
@@ -439,7 +444,9 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
     const fs = at(26, 11);
     const w = text.length * 0.6 * fs + 14, h = fs * 1.7, off = fpW * 0.7;
     const tries = [[x - w / 2, y + off], [x - w / 2, y - off - h], [x + off, y - h / 2], [x - off - w, y - h / 2]].map(([a, b]) => ({ x: a, y: b, w, h }));
-    const b = tries.find((q) => !hit(q)) ?? tries[0];
+    const free = tries.find((q) => !hit(q));
+    if (!free && cramped && !mine) return;
+    const b = free ?? tries[0];
     boxes.push(b);
     labels.push({ ...b, text, color: v.key === "ok" ? "var(--ink)" : "var(--text-3)", bg: "var(--surface)", border: mine ? "var(--accent)" : "var(--line)",
       weight: 500, pad: 6, opacity: focus && !mine ? 0.6 : 1, z: mine ? 5 : 3, size: fs });
@@ -576,7 +583,7 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
           <button key={r.id} type="button" className={`marker ${editing || send ? "is-inert" : ""}`} data-robot={r.name} data-marker={v.key} aria-label={r.name}
             style={{ left: X(r.pose!.x), top: Y(r.pose!.y), opacity: dimmed ? 0.45 : v.key === "stale" || v.key === "waiting" ? 0.8 : v.key === "offline" ? 0.75 : 1, zIndex: mine ? 4 : 2 }}
             onPointerDown={stopEv} onPointerUp={stopEv} onClick={() => ui.select(r.name)}>
-            <Marker protocol={r.protocol} kind={v.key} selected={mine} unconfirmed={v.unconfirmed} outline={r.off_graph != null} w={fpW} heading={(-r.pose!.theta * 180) / Math.PI} />
+            <Marker kind={v.key} selected={mine} unconfirmed={v.unconfirmed} outline={r.off_graph != null} w={fpW} heading={(-r.pose!.theta * 180) / Math.PI} />
             <span className="marker__inner">{inner}</span>
             <span className="marker__mode" data-mode={modeOf(r)} data-testid="marker-mode">{MODE_LETTER[modeOf(r)]}</span>
           </button>
@@ -625,7 +632,7 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
             <div className="mapkey" data-testid="key-panel">
               {KEY.map((k) => (
                 <span key={k.label} className="mapkey__item">
-                  <span className="mapkey__mark"><Marker protocol={k.protocol} kind={k.kind} outline={k.outline} size={36} w={26} heading={-30} /><span className="marker__inner">{k.inner}</span></span>
+                  <span className="mapkey__mark"><Marker kind={k.kind} outline={k.outline} size={36} w={26} heading={-30} /><span className="marker__inner">{k.inner}</span></span>
                   {k.label}
                 </span>
               ))}
@@ -643,7 +650,7 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
         <div className="mapmode" onPointerDown={stopEv} onPointerUp={stopEv}>
           <div className="segment" role="group" aria-label="Robots on the map" data-testid="map-mode">
             {(["exceptions", "all"] as const).map((m) => (
-              <button key={m} type="button" aria-pressed={mode === m} className={mode === m ? "is-on" : ""} data-map-mode={m} onClick={() => pickMode(m)}>{m === "all" ? "All robots" : "Exceptions"}</button>
+              <button key={m} type="button" aria-pressed={mode === m} className={mode === m ? "is-on" : ""} data-map-mode={m} onClick={() => pickMode(m)}>{m === "all" ? "All robots" : "Needs attention"}</button>
             ))}
           </div>
         </div>

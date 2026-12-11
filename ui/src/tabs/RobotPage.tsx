@@ -166,6 +166,12 @@ function RunBy({ ctx, r }: { ctx: PanelContext; r: RobotModel }) {
 }
 
 /** Listen or control, and for an admin the switch. The bridge logs each change: who, when, from and to. */
+/** The system a robot's Run by label names, if it isn't Styri: switching that robot to control asks with its name. */
+export const otherSystem = (runBy?: string | null) => {
+  const t = (runBy ?? "").trim();
+  return t && t.toLowerCase() !== "styri" ? t : "";
+};
+
 function ModePanel({ ctx, r }: { ctx: PanelContext; r: RobotModel }) {
   const [asking, setAsking] = useState(false);
   const mode = modeOf(r), other = mode === "listen" ? "control" : "listen";
@@ -174,6 +180,7 @@ function ModePanel({ ctx, r }: { ctx: PanelContext; r: RobotModel }) {
   const change = other === "control"
     ? "Styri may then send it goals, Pause, Resume, Cancel, Operator stop and Drive. Make sure no other system is giving it orders."
     : "Styri stops sending it anything. A drive in progress ends now; the robot keeps whatever task it has.";
+  const runBy = other === "control" ? otherSystem(r.run_by) : "";
   return (
     <section className="panel modepanel" data-testid="mode-panel" data-mode={mode}>
       <span className="microlabel">LISTEN OR CONTROL</span>
@@ -184,8 +191,10 @@ function ModePanel({ ctx, r }: { ctx: PanelContext; r: RobotModel }) {
         <button type="button" className="btn-outline" data-testid="mode-change" onClick={() => setAsking(true)}>Switch to {MODE_WORD[other].toLowerCase()}</button>
       )}
       {ctx.access.admin && asking && (
-        <div className="ask" data-testid="mode-confirm">
-          <div className="ask__text"><span className="ask__title">Switch {r.name} to {MODE_WORD[other].toLowerCase()}?</span><span className="small text-2">{change}</span></div>
+        <div className="ask" data-testid="mode-confirm" data-run-by={runBy || undefined}>
+          {runBy
+            ? <div className="ask__text"><span className="ask__title" data-testid="mode-conflict"><span className="keepcase">{r.name}</span> is run by {runBy}. Commands from Styri may conflict with it. Switch to control?</span></div>
+            : <div className="ask__text"><span className="ask__title">Switch {r.name} to {MODE_WORD[other].toLowerCase()}?</span><span className="small text-2">{change}</span></div>}
           <div className="ask__btns">
             <button type="button" className="btn-outline" onClick={() => setAsking(false)}>Cancel</button>
             <button type="button" className="btn-solid" data-testid="mode-yes" onClick={() => { ctx.send({ action: "SET_MODE", robot: r.id, mode: other }); setAsking(false); }}>Switch to {MODE_WORD[other].toLowerCase()}</button>
@@ -196,8 +205,17 @@ function ModePanel({ ctx, r }: { ctx: PanelContext; r: RobotModel }) {
   );
 }
 
+/** Columns for the stat cards: up to `max` across, and never one card alone on a row when another count avoids it
+ *  (4 cards on a tablet: 2 + 2, not 3 + 1; 5 on a desktop: 3 + 2). If one is still alone (an odd count on a phone),
+ *  it spans the row. */
+export function statCols(n: number, max: number): number {
+  if (n <= max) return Math.max(n, 1);
+  for (let c = max; c >= 2; c--) if (n % c !== 1) return c;
+  return max;
+}
+
 export function RobotPage({ ctx, name, back }: { ctx: PanelContext; name: string; back: View }) {
-  const { state, phone, wide, access, width, ui } = ctx;
+  const { state, phone, access, width, ui } = ctx;
   const v = ctx.robots.find((x) => x.r.name === name);
   const id = v?.r.id;
   const { send } = ctx;
@@ -214,7 +232,8 @@ export function RobotPage({ ctx, name, back }: { ctx: PanelContext; name: string
   const r = v.r;
   const snap = state.snapshots[r.index];
   const showCol = access.control;
-  const cols = phone ? 2 : width >= 1100 && (wide || !showCol) ? 6 : 3;
+  const stats = vitals(v, snap);
+  const cols = statCols(stats.length, phone ? 2 : width >= 1100 ? 4 : 3);
   const reason = v.key !== "ok" || r.off_graph != null ? (v.reason || r.reason) : "";
   const backTo = back === "map" ? "Map" : "Fleet";
   const maker = [r.vendor, r.model].filter(Boolean).join(" ");
@@ -245,8 +264,9 @@ export function RobotPage({ ctx, name, back }: { ctx: PanelContext; name: string
         {ctx.plugin.robotTools?.(ctx, r)}
         {!ctx.disc && <MappingBanner rows={snap?.mappings ?? []} />}
         <div className="vitals" style={{ gridTemplateColumns: `repeat(${cols},minmax(0,1fr))` }}>
-          {vitals(v, snap).map((t) => (
-            <div key={t.label} className={`vital ${t.warn ? "is-warn" : ""}`} data-label={t.label} title={t.source ?? undefined}>
+          {stats.map((t, i) => (
+            <div key={t.label} className={`vital ${t.warn ? "is-warn" : ""}`} data-label={t.label} title={t.source ?? undefined}
+              style={i === stats.length - 1 && stats.length % cols === 1 && cols > 1 ? { gridColumn: "1 / -1" } : undefined}>
               <span className="vital__label">{t.warn && "▲ "}{t.label}</span>
               <span className={`vital__value ${v.dim ? "is-dim" : ""}`}>{t.value}<span className="unit"> {t.unit}</span></span>
               {t.bar != null && <div className="meter meter--thin"><div style={{ width: `${t.bar}%`, background: v.batteryLow ? "var(--warn)" : "var(--text-2)" }} /></div>}
