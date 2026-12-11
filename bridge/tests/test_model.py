@@ -406,3 +406,13 @@ def test_node_names_and_one_way_edges_survive_a_save():
     data = {"nodes": [{"id": "n1", "x": 0, "y": 0, "map_id": "m", "name": "Dock 1"}, {"id": "n2", "x": 1, "y": 0, "map_id": "m"}],
             "edges": [{"id": "e1", "start": "n1", "end": "n2", "directed": True}]}
     assert sitemap.Graph.from_dict(data).to_dict() == data
+
+
+def test_a_vehicle_on_another_map_is_never_off_graph():
+    graph = sitemap.Graph([sitemap.Node("a", 0, 0, "m"), sitemap.Node("b", 10, 0, "m")], [sitemap.Edge("e", "a", "b")])
+    v = NS(map=NS(link=NS(protocol="vda5050")))
+    far = {"x": 5, "y": 3.4}
+    assert model.off_graph(v, {**far, "map_id": "other"}, graph, 2.0) is None  # another map: no warning
+    assert model.off_graph(v, {**far, "map_id": "m"}, graph, 2.0) == 3.4  # the site's map: exactly as before
+    assert model.off_graph(v, {**far, "map_id": ""}, graph, 2.0) == 3.4  # no map id: as before
+    assert model.off_graph(v, far, graph, 2.0) == 3.4

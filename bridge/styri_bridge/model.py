@@ -271,6 +271,8 @@ def off_graph(view: RobotView, pose: dict | None, graph: Graph | None, limit: fl
     """How far a vehicle on the graph's orders is from its route, in metres. ROS 2 robots plan their own way."""
     if view.map.link.protocol != "vda5050" or graph is None or pose is None:
         return None
+    if other_map(view.map.link.protocol, pose, graph):
+        return None  # on another map: its x/y say nothing about this site's route
     off = graph.off_graph(pose["x"], pose["y"], limit)
     return None if off is None else round(off, 1)
 
