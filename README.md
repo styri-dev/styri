@@ -29,7 +29,13 @@ cd examples/mixed-fleet && docker compose up
 
 The first run builds the simulated robots, which takes a few minutes. Open **http://localhost:8080** and log in with `styri-demo`. `docker compose down -v` resets the demo, map edits included.
 
-**On a Mac?** Run Styri on the robot or any Linux machine on its network, and open the panel from any browser, Mac included. Docker on macOS can't see a robot on another machine, but the mixed-fleet demo runs there too.
+**Trying it on a laptop?** On a Mac or Windows (Docker Desktop or Colima), publish the port instead of using host networking, then open **http://localhost:8080**:
+
+```bash
+docker run --rm -p 8080:8080 -v styri-data:/var/lib/styri ghcr.io/styri-dev/styri-core:v2.0.4
+```
+
+On a laptop, Styri sees VDA 5050 robots through your site's broker and runs the mixed-fleet demo. It can't see ROS 2 robots on the network: DDS discovery doesn't reach into Docker's VM ([why](docs/TROUBLESHOOTING.md)).
 
 ## What you get
 
