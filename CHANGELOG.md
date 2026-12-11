@@ -1,5 +1,23 @@
 # Changelog
 
+## 3.1.1-rc.1 (release candidate; 3.1.0 stays the default until 3.1.1 is final)
+
+Fixes from the 3.1.0 dry run. What Styri does is unchanged, except the two points marked below.
+
+- Activity: one "Export ▾" menu (JSONL, CSV) at the end of the filter row. Phones still have no export.
+- Robot page: the stats are up to four across, and never leave one card alone on a row.
+- Map: tags a quarter smaller; "Needs attention" in place of "Exceptions"; no protocol on the map or in its key
+  (it stays on the robot card, the robot page and the Fleet list).
+- **Changed:** Switch to control on a robot whose Run by names another system asks "{robot} is run by {Run by}.
+  Commands from Styri may conflict with it. Switch to control?" Run by Styri or not set: the same question as before.
+- Fleet's big tile (1–3 robots) shows Run by; its tags go under the name when the row is tight.
+- Activity: entries with the same time keep the order they were logged in, newest first.
+- Phone map with a card open: a tag with no free place is left out, not drawn over another.
+- **Changed:** a robot that reports a map that isn't the site's (VDA 5050 mapId not in the graph; ROS 2 frame
+  other than map) isn't drawn on the floor plan. Fleet and its card say "On another map: {map id}", the map key says
+  how many aren't drawn, it still counts and still raises faults and incidents, and it gets no Off graph warning.
+  A robot that reports no map is drawn as before.
+
 ## 3.1.0
 
 3.1.0-rc.1, released as is: only the version changed. Everything below, from 3.1.0-rc.1, is in 3.1.0. Not in it:
