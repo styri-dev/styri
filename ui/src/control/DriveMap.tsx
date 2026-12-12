@@ -92,7 +92,8 @@ export function DriveMap({ ctx, r }: { ctx: PanelContext; r: RobotModel }) {
           <g data-testid="drive-map-clearance">
             <path d={`M${cx - R * Math.sin(ARC)} ${cy - R * Math.cos(ARC)} A ${R} ${R} 0 0 1 ${cx + R * Math.sin(ARC)} ${cy - R * Math.cos(ARC)}`}
               fill="none" stroke="var(--ink)" strokeWidth={2} strokeDasharray="6 5" />
-            <text x={cx + R * Math.sin(ARC) + 6} y={cy - R * Math.cos(ARC) + 4} className="dmap__fig">{ahead.toFixed(1)} m</text>
+            {/* The figure stays clear of the LIVE chip and the right edge when the arc runs off the crop. */}
+            <text x={Math.min(w - 44, cx + R * Math.sin(ARC) + 6)} y={Math.max(46, cy - R * Math.cos(ARC) + 4)} className="dmap__fig">{ahead.toFixed(1)} m</text>
           </g>
         )}
         {others.map((v) => {
