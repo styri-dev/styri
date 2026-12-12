@@ -1,7 +1,7 @@
 import { type CSSProperties, type PointerEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PanelContext, SendPlan, SendStop } from "../App";
 import type { GraphNode, RobotModel } from "../bridge";
-import { MODE_LETTER, MODE_WORD, modeOf } from "../control/Mode";
+import { MODE_LETTER, MODE_WORD, modeOf, otherSystem } from "../control/Mode";
 import { nodeName, PROTOCOL, type RobotView, type VerdictKey } from "../view";
 import { addEdge, addNode, findRoute, type Graph, moveNode, removeEdge, removeNode } from "./graphEdit";
 
@@ -190,6 +190,7 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
   const [pan, setPan] = useState<[number, number]>([0, 0]);
   const [fitAll, setFitAll] = useState(false);
   const [keyOpen, setKeyOpen] = useState(false);
+  const [replaceAsk, setReplaceAsk] = useState(false); // replacing the order of a robot another system runs: asked first
   const [mode, setMode] = useState<"exceptions" | "all">(() => shownMode);
   const pickMode = (m: "exceptions" | "all") => { shownMode = m; setMode(m); };
   const [floor, setFloor] = useState<{ url: string; viewBox: string; body: string } | null>(null);
@@ -304,7 +305,10 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
     const places = all.map((s) => ({ ...(s.node ? { node: s.node } : { x: s.point![0], y: s.point![1] }), ...(s.theta != null ? { theta: s.theta } : {}) }));
     ctx.send({ action: "GOAL", robot: sel.id, ...(places.length > 1 ? { stops: places } : places[0]), ...(busy ? { replace: true } : {}) });
     ui.setSend(null);
+    setReplaceAsk(false);
   };
+  const runBy = busy && sel ? otherSystem(sel.run_by) : "";
+  useEffect(() => setReplaceAsk(false), [ui.send, sel?.id]); // a changed or closed plan asks again
   const addStop = () => ui.send && ui.setSend({ step: "pick", stops: [...(ui.send.stops ?? []), stopOf(ui.send)] });
   const backStop = () => {
     const stops = ui.send?.stops ?? [];
@@ -707,12 +711,19 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
                     <button type="button" aria-label="Turn right 45°" onClick={() => turn(-Math.PI / 4)}>↻</button>
                   </span>
                 </span>
-                {busy && <span className="small text-1" data-testid="send-replaces">{sel.name} has a goal running: this replaces it.</span>}
+                {busy && !replaceAsk && <span className="small text-1" data-testid="send-replaces">{sel.name} has a goal running: this replaces it.</span>}
+                {replaceAsk && runBy && (
+                  <span className="small text-1" data-testid="replace-conflict" data-run-by={runBy}>
+                    <span className="keepcase">{sel.name}</span> is run by {runBy}. Replacing its order cancels that system's order. Replace anyway?
+                  </span>
+                )}
               </div>
               <div className="confirm__btns">
-                <button type="button" className="btn-outline btn-outline--tall" onClick={() => ui.setSend(null)}>Cancel</button>
-                {(send.stops?.length ?? 0) < 9 && <button type="button" className="btn-outline btn-outline--tall" data-testid="send-add-stop" onClick={addStop}>+ Stop</button>}
-                <button type="button" className="btn-send" data-testid="send-goal" onClick={doSend}>{busy ? "Replace" : "Send"}</button>
+                <button type="button" className="btn-outline btn-outline--tall" onClick={() => { ui.setSend(null); setReplaceAsk(false); }}>Cancel</button>
+                {!replaceAsk && (send.stops?.length ?? 0) < 9 && <button type="button" className="btn-outline btn-outline--tall" data-testid="send-add-stop" onClick={addStop}>+ Stop</button>}
+                {replaceAsk && runBy
+                  ? <button type="button" className="btn-send" data-testid="replace-yes" onClick={doSend}>Replace anyway</button>
+                  : <button type="button" className="btn-send" data-testid="send-goal" onClick={runBy ? () => setReplaceAsk(true) : doSend}>{busy ? "Replace" : "Send"}</button>}
               </div>
             </>
           )}

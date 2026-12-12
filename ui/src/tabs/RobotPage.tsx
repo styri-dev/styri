@@ -166,11 +166,7 @@ function RunBy({ ctx, r }: { ctx: PanelContext; r: RobotModel }) {
 }
 
 /** Listen or control, and for an admin the switch. The bridge logs each change: who, when, from and to. */
-/** The system a robot's Run by label names, if it isn't Styri: switching that robot to control asks with its name. */
-export const otherSystem = (runBy?: string | null) => {
-  const t = (runBy ?? "").trim();
-  return t && t.toLowerCase() !== "styri" ? t : "";
-};
+export { otherSystem } from "../control/Mode";
 
 function ModePanel({ ctx, r }: { ctx: PanelContext; r: RobotModel }) {
   const [asking, setAsking] = useState(false);

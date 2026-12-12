@@ -201,6 +201,44 @@ test("a robot with a goal running: Send says Replace, and the bridge refuses a p
   await expect.poll(async () => (await robotNow(page, "amr-01")).task.state, { timeout: 30_000 }).not.toBe("active");
 });
 
+test("Replace asks first when another system runs the robot, and not by name when it's Styri or not set", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto("/#map");
+  await login(page);
+  const far = await command(page, { action: "GOAL", robot: "amr-01", replace: true, x: 12, y: 6 });
+  expect(far.type, JSON.stringify(far)).toBe("ack");
+  await expect.poll(async () => (await robotNow(page, "amr-01")).task.state, { timeout: 30_000 }).toBe("active");
+  const order = (await robotNow(page, "amr-01")).command;
+  const pick = async () => {
+    await page.locator('button[data-robot="amr-01"]').click();
+    await page.getByRole("button", { name: "Send to…" }).first().click();
+    const box = (await page.getByTestId("site-map").boundingBox())!;
+    await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.5);
+  };
+  try {
+    expect((await command(page, { action: "SET_RUN_BY", robot: "amr-01", run_by: "Fleet manager" })).type).toBe("ack");
+    await pick();
+    await page.getByTestId("send-goal").click(); // Replace: asks, sends nothing yet
+    await expect(page.getByTestId("replace-conflict")).toHaveText(
+      "amr-01 is run by Fleet manager. Replacing its order cancels that system's order. Replace anyway?");
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    await page.waitForTimeout(1000);
+    expect((await robotNow(page, "amr-01")).command).toEqual(order); // Cancel sent nothing
+
+    // Run by Styri, or not set: Replace sends at once, as before.
+    for (const label of ["Styri", ""]) {
+      expect((await command(page, { action: "SET_RUN_BY", robot: "amr-01", run_by: label })).type).toBe("ack");
+      await pick();
+      await expect(page.getByTestId("send-goal")).toHaveText("Replace");
+      await page.getByRole("button", { name: "Cancel", exact: true }).click();
+      await expect(page.getByTestId("replace-conflict")).toHaveCount(0);
+    }
+  } finally {
+    await command(page, { action: "SET_RUN_BY", robot: "amr-01", run_by: "" });
+    expect((await command(page, { action: "CANCEL", robot: "amr-01" })).type).toBe("ack");
+  }
+});
+
 test("Send to…, one tap on the map, one Send: a VDA vehicle snaps to a node, and the steps show", async ({ page }) => {
   await page.goto("/#map");
   await login(page);

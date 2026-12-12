@@ -31,3 +31,10 @@ export function ModeBadge({ r, size }: { r: RobotModel; size?: "sm" | "grid" }) 
 export function OtherMap({ r }: { r: RobotModel }) {
   return r.other_map ? <span className="xsmall text-2 ellipsis" data-testid="other-map">On another map: <span className="mono">{r.other_map}</span></span> : null;
 }
+
+/** The system a robot's Run by label names, if it isn't Styri. Switching that robot to control, or replacing its
+ * order, asks with its name. */
+export const otherSystem = (runBy?: string | null) => {
+  const t = (runBy ?? "").trim();
+  return t && t.toLowerCase() !== "styri" ? t : "";
+};

@@ -1,6 +1,6 @@
 # Read-only vendor adapters (design, Styri 3.2; build in 3.3)
 
-Status: design only. No code in 3.2. The first mappings come from partners' answers.
+Status: design only. No code in 3.2. The framework goes in Core, with the mappings as data files (decided Dec 12). The first mappings come from partners' answers.
 
 ## What and why
 
@@ -133,6 +133,6 @@ We don't have GoPal's interface yet, so this is the list of what the mapping nee
 6. How often may we poll, and is there a test system or recorded data we can build against before a site visit?
 
 ## Open points
-- **Core or Pro:** to decide; see the 3.2 plan, decision 6. The proposal is to put the framework in Core (seeing every brand is Core's promise) and ship the mappings as data files.
+- **Core or Pro (decided Dec 12):** the framework goes in Core, since seeing every brand is Core's promise. The mappings ship as data files.
 - **Mappings for FLOW+ Ctrl:** a fleet manager as the source, rather than each robot, is the same framework with a different `robots.list`.
 - **Multiple maps per site** (3.3) decides how `map.id` is drawn. Until then, a robot on another map is listed, not drawn.
