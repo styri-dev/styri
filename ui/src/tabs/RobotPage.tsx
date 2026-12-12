@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { PanelContext, View } from "../App";
 import type { AuditRow, MappingRow, RobotModel, Snapshot } from "../bridge";
-import { ModeBadge, MODE_WORD, modeOf, RUN_BY_CONFLICT_NOTE, RUN_BY_MAX, RUN_BY_NOT_SET, runByShown } from "../control/Mode";
+import { ModeBadge, MODE_WORD, modeOf, RUN_BY_CONFLICT_NOTE, RUN_BY_MAX, RUN_BY_NOT_SET, runByShown, otherSystem } from "../control/Mode";
 import { TaskPanel } from "../control/RobotCard";
 import { auditView, PROTOCOL, type RobotView } from "../view";
 
@@ -166,7 +166,7 @@ function RunBy({ ctx, r }: { ctx: PanelContext; r: RobotModel }) {
 }
 
 /** Listen or control, and for an admin the switch. The bridge logs each change: who, when, from and to. */
-export { otherSystem } from "../control/Mode";
+export { otherSystem };
 
 function ModePanel({ ctx, r }: { ctx: PanelContext; r: RobotModel }) {
   const [asking, setAsking] = useState(false);
