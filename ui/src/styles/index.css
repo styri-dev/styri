@@ -808,3 +808,10 @@ p { margin: 0; }
   .mapmode .segment button { min-height: 36px; padding: 0 10px; }
   .mapcluster { right: 10px; top: 10px; }
 }
+
+/* A desktop window under 1000 px tall (1440 × 900 with the control banner): the tablet dock's sizes, so Operator
+   stop, the pad and Done driving are all on screen without scrolling. */
+@media (min-width: 1100px) and (max-height: 999px) {
+  .card--detail.is-driving .dmap { height: 150px; }
+  .card--detail.is-driving .joy { width: 180px; }
+}
