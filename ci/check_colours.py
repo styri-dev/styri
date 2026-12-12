@@ -36,7 +36,7 @@ ALLOWED: dict[str, list[str]] = {
     "control/RobotCard.tsx": ["const stopTone", "card__vnum"],
     "tabs/Activity.tsx": ['const bad = r.cmd?.tone === "fault"', 'var(--fault-bg)',  # a stop not confirmed
                           "export const LEVEL"],  # a robot's own error, reading or incident, by its level
-    "tabs/Fleet.tsx": ["ftile__reason", "ftile__vnum", "ftile__batnum", "flist__bat", "const bg = (v: RobotView)", "walltile__num"],
+    "tabs/Fleet.tsx": ["ftile__reason", "ftile__vnum", "ftile__batnum", "bt__batnum", "flist__bat", "const bg = (v: RobotView)", "walltile__num"],
     "tabs/SiteMap.tsx": ["const FILL", "const fill =", "const ring =", "flist__bat", "labels.push({ ...b, text, color",
                          "interface Tag", "strokeOpacity={0.12}", 'className="sx-pulse"', 'data-testid="waiting-link"', "key={`lead-"],  # a robot's exception on the map
     "tabs/RobotPage.tsx": ['e.level === "FATAL"', "v.batteryLow", "r.warnings.map"],

@@ -210,7 +210,8 @@ test("Replace asks first when another system runs the robot, and not by name whe
   await expect.poll(async () => (await robotNow(page, "amr-01")).task.state, { timeout: 30_000 }).toBe("active");
   const order = (await robotNow(page, "amr-01")).command;
   const pick = async () => {
-    await page.locator('button[data-robot="amr-01"]').click();
+    // Tapping the selected robot again closes its card (3.2): tap it only when its card isn't up already.
+    if ((await page.locator('button[data-robot="amr-01"]').getAttribute("aria-pressed")) !== "true") await page.locator('button[data-robot="amr-01"]').click();
     await page.getByRole("button", { name: "Send to…" }).first().click();
     const box = (await page.getByTestId("site-map").boundingBox())!;
     await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.5);
@@ -221,6 +222,10 @@ test("Replace asks first when another system runs the robot, and not by name whe
     await page.getByTestId("send-goal").click(); // Replace: asks, sends nothing yet
     await expect(page.getByTestId("replace-conflict")).toHaveText(
       "amr-01 is run by Fleet manager. Replacing its order cancels that system's order. Replace anyway?");
+    // The 3.1.1 Control confirmation pattern: its order now, then Cancel (outlined) and Replace order (ink).
+    await expect(page.getByTestId("replace-current")).toContainText("Its order now");
+    await expect(page.getByTestId("replace-yes")).toHaveText("Replace order");
+    await expect(page.getByTestId("send-goal")).toHaveCount(0);
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
     await page.waitForTimeout(1000);
     expect((await robotNow(page, "amr-01")).command).toEqual(order); // Cancel sent nothing

@@ -3,6 +3,7 @@ import type { PanelContext } from "../App";
 import { clock } from "../format";
 import { destOf, HARDWARE_STOP, progressOf, PROTOCOL, type RobotView, stopOnly, verbOf } from "../view";
 import { Spinner } from "./Header";
+import { DriveMap } from "./DriveMap";
 import { Joystick } from "./Joystick";
 import { LISTEN_NOTE, ModeBadge, modeOf, OtherMap } from "./Mode";
 
@@ -178,7 +179,9 @@ export function RobotCard({ ctx, v, where, ref }: { ctx: PanelContext; v: RobotV
   // A Listen robot's note goes at the foot of the card: there's nothing to press.
   const noteAtFoot = listen && !notice && where === "map" && !collapsed;
   const lineInMain = shownLine && !noteAtFoot && !driveAway;
-  const cardClass = `card card--${where} ${phone ? "card--sheet" : ""} ${v.unconfirmed ? "is-stop-failed" : ""} ${driveHere ? "is-driving" : ""} ${driveHere && phone ? "card--drive" : ""}`;
+  // A sheet from the bottom: on a phone everywhere, as before; on the map also on a portrait tablet (3.2, ui.sheet).
+  const sheet = phone || (where === "map" && ui.sheet);
+  const cardClass = `card card--${where} ${sheet ? "card--sheet" : ""} ${v.unconfirmed ? "is-stop-failed" : ""} ${driveHere ? "is-driving" : ""} ${driveHere && phone ? "card--drive" : ""}`;
   const real = r.velocity;
   return (
     <aside ref={ref} className={cardClass} data-testid="control-drawer" aria-label={`Control ${r.name}`} data-collapsed={collapsed}>
@@ -193,6 +196,7 @@ export function RobotCard({ ctx, v, where, ref }: { ctx: PanelContext; v: RobotV
               if (Math.abs(moved) > 24) { e.preventDefault(); ui.setSheetOpen(moved < 0); }
             }}><span /></button>
         )}
+        {!phone && sheet && <span className="card__grab card__grab--static" aria-hidden="true"><span /></span>}
         {where === "map" && (
           <div className="card__head c-head">
             <div className="card__row">
@@ -244,7 +248,7 @@ export function RobotCard({ ctx, v, where, ref }: { ctx: PanelContext; v: RobotV
           )}
           {driveHere && (
             <>
-              <Joystick robot={r} send={ctx.send} phone={phone} />
+              <Joystick robot={r} send={ctx.send} phone={phone} map={r.pose && !r.other_map && ctx.hasMap ? <DriveMap ctx={ctx} r={r} /> : undefined} />
               <button type="button" className="btn-done" onClick={() => ui.setDrive(false)}>Done driving</button>
             </>
           )}

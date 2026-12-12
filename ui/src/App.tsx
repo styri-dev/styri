@@ -19,7 +19,7 @@ export const TABS = [["fleet", "Fleet"], ["map", "Map"], ["incidents", "Incident
 const PHONE = 640;
 const WIDE = 1280; // the fleet list beside the map
 
-export type View = "fleet" | "map" | "activity" | "incidents" | "topics" | "robot" | "login" | "users" | "configuration";
+export type View = "fleet" | "map" | "activity" | "incidents" | "topics" | "robot" | "login" | "users" | "configuration" | "shift-report";
 
 /** One place on a Send to…: where, how it's reached, and the heading to end on (null: any). */
 export interface SendStop {
@@ -47,6 +47,9 @@ export interface PanelUi {
   sheetOpen: boolean;
   setSheetOpen: (open: boolean) => void;
   sheetH: number;
+  // The map card comes up from the bottom as a sheet: phones, portrait tablets, and windows under 900 px. A landscape
+  // tablet 900 px or wider keeps it on the right, as on a desktop.
+  sheet: boolean;
 }
 
 /** What an edition built on Styri Core can add to the panel. Core passes none. */
@@ -58,6 +61,7 @@ export interface PanelPlugin {
   robotTools?: (ctx: PanelContext, robot: RobotModel) => ReactNode; // more on a robot's page
   incidentCount?: (ctx: PanelContext) => number | undefined; // open incidents, on the Incidents tab
   cardCause?: (ctx: PanelContext, v: RobotView) => ReactNode; // on a robot's card, under its reason; Core's is a tease
+  shiftReport?: (ctx: PanelContext) => ReactNode; // #shift-report; Core has none, so links to it show only with Pro
 }
 
 export type ThemeMode = "device" | "light" | "dark";
@@ -94,7 +98,7 @@ interface Route { view: View; id?: string }
 
 function parseRoute(): Route {
   const [view, id] = location.hash.replace(/^#/, "").split("/");
-  const known: View[] = ["fleet", "map", "activity", "incidents", "topics", "robot", "login", "users", "configuration"];
+  const known: View[] = ["fleet", "map", "activity", "incidents", "topics", "robot", "login", "users", "configuration", "shift-report"];
   return known.includes(view as View) && (view !== "robot" || id) ? { view: view as View, id: id && decodeURIComponent(id) } : { view: "fleet" };
 }
 
@@ -125,14 +129,14 @@ function useDeviceDark(): boolean {
   return dark;
 }
 
-function useWidth(): number {
-  const [w, setW] = useState(window.innerWidth);
+function useViewport(): [number, number] {
+  const [wh, setWh] = useState<[number, number]>([window.innerWidth, window.innerHeight]);
   useEffect(() => {
-    const on = () => setW(window.innerWidth);
+    const on = () => setWh([window.innerWidth, window.innerHeight]);
     window.addEventListener("resize", on);
     return () => window.removeEventListener("resize", on);
   }, []);
-  return w;
+  return wh;
 }
 
 export function logout(send: PanelContext["send"]) {
@@ -143,8 +147,9 @@ export function logout(send: PanelContext["send"]) {
 export function App({ plugin = {} }: { plugin?: PanelPlugin }) {
   const { state, select, send, retryNow } = useBridge(URL);
   const now = useNow();
-  const width = useWidth();
+  const [width, height] = useViewport();
   const phone = width < PHONE, wide = width >= WIDE;
+  const sheet = phone || (width < 1100 && (width < 900 || height > width));
   const [route, setRoute] = useState(parseRoute);
   const [from, setFrom] = useState<View>("fleet"); // where the robot page and login go back to
   const [themeMode, setMode] = useState(initialTheme);
@@ -190,10 +195,11 @@ export function App({ plugin = {} }: { plugin?: PanelPlugin }) {
     setDrive(false);
     setSheetOpen(false);
   }, []);
-  const ui: PanelUi = { sel, select: pick, send: plan, setSend: setPlan, drive, setDrive, sheetOpen, setSheetOpen, sheetH };
+  const ui: PanelUi = { sel, select: pick, send: plan, setSend: setPlan, drive, setDrive, sheetOpen, setSheetOpen, sheetH, sheet };
 
   const noRobots = !!state.hello && state.fleet.length > 0 && state.fleet.every((r) => r.last_seen == null && r.online !== true);
   const view = route.view === "users" && !access.admin ? "fleet"
+    : route.view === "shift-report" && !plugin.shiftReport ? "activity" // Core has no shift report
     : route.view === "login" && state.hello && (!access.auth || (access.loggedIn && access.role !== "viewer")) ? from
     : route.view;
   // Whoever just logged in leaves the login. (A viewer may open it on purpose, to switch to an operator.)
@@ -248,7 +254,7 @@ export function App({ plugin = {} }: { plugin?: PanelPlugin }) {
   const locked = !!state.hello?.locked;
   const driving = drive && view === "robot" && phone && !!cardRobot;
   const tabsAt = wall ? null : phone ? (driving ? null : "bottom") : "top";
-  const curTab = view === "robot" || view === "login" ? from : view;
+  const curTab = view === "robot" || view === "login" ? from : view === "shift-report" ? "incidents" : view;
   const incidentCount = plugin.incidentCount?.(ctx);
   const tabBar = (
     <nav className={`tabs tabs--${tabsAt}`} aria-label="Sections">
@@ -278,6 +284,7 @@ export function App({ plugin = {} }: { plugin?: PanelPlugin }) {
   else if (view === "users") page = <Users ctx={ctx} />;
   else if (view === "configuration") page = <Configuration ctx={ctx} />;
   else if (view === "activity") page = <Activity ctx={ctx} />;
+  else if (view === "shift-report") page = plugin.shiftReport!(ctx);
   else if (view === "incidents") page = plugin.incidents ? plugin.incidents(ctx, route.id) : <IncidentsLocked ctx={ctx} />;
   else if (view === "topics") page = <Topics ctx={ctx} />;
   else if (view === "robot") page = <RobotPage ctx={ctx} name={route.id!} back={from} />;

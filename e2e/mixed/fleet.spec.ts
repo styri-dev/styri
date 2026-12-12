@@ -209,8 +209,9 @@ test("a robot on another map is listed with its map, not drawn, and still counts
     await page.getByTestId("map-key").click();
     await expect(page.getByTestId("key-other-map")).toHaveText("1 robot on another map: not drawn, see Fleet");
 
-    // Its card, opened from Fleet, says where it is.
-    await page.goto("/#fleet");
+    // Its card, opened from Fleet (the key's last row goes there), says where it is.
+    await page.getByTestId("key-other-map").click();
+    await expect(page).toHaveURL(/#fleet$/);
     await tile.click();
     await expect(page.getByTestId("control-drawer").getByTestId("other-map")).toHaveText("On another map: plant-b");
   } finally {

@@ -202,12 +202,12 @@ p { margin: 0; }
 .badge-protocol--grid, .badge-protocol--sm { height: 22px; padding: 0 7px; font-size: 11px; }
 .badge-mode { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px; border: 1px solid var(--line); border-radius: 0; background: var(--surface); font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-2); white-space: nowrap; flex-shrink: 0; }
 .badge-mode--grid, .badge-mode--sm { height: 22px; padding: 0 7px; }
-.badge-mode__dot { display: none; }
+/* 3.2: the mode marks, the same as on the map: Control a filled dot, Listen a hollow ring. */
+.badge-mode__dot { display: block; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid currentColor; box-sizing: border-box; flex-shrink: 0; }
+.badge-mode[data-mode="control"] .badge-mode__dot { background: currentColor; }
+.badge-mode[data-mode="listen"] { border-color: var(--line-strong); color: var(--ink); }
 .badge-mode[data-mode="control"] { background: var(--ink); border-color: var(--ink); color: var(--on-ink); }
 .badge-runby { font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.marker__mode { position: absolute; right: 4px; top: 4px; min-width: 14px; height: 14px; padding: 0 2px; border-radius: 0; background: var(--surface); border: 1px solid var(--line); font-family: var(--font-mono); font-size: 9px; font-weight: 600; line-height: 12px; text-align: center; color: var(--text-3); pointer-events: none; opacity: 0; }
-.mappane.is-all .marker__mode { opacity: 1; }
-.marker__mode[data-mode="control"] { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }
 .btn-main:disabled, .btn-sec:disabled { opacity: 0.45; cursor: not-allowed; }
 .chip-paused { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 0; background: var(--surface); font-family: var(--font-mono); font-size: 11px; font-weight: 500; letter-spacing: 0.04em; text-transform: uppercase; white-space: nowrap; }
 .chip-paused--sm { height: 22px; padding: 0 7px; }
@@ -248,32 +248,45 @@ p { margin: 0; }
 .segment button { min-height: 36px; min-width: 56px; padding: 0 12px; border: 0; border-radius: 0; background: transparent; color: var(--ink); font-family: var(--font-mono); font-size: 12px; font-weight: 500; letter-spacing: 0.04em; text-transform: uppercase; }
 .segment button + button { border-left: 1px solid var(--line); }
 .segment button.is-on { background: var(--ink); color: var(--on-ink); }
-.fleet__big { flex: 1 0 auto; display: grid; grid-auto-rows: minmax(440px, 1fr); gap: 16px; }
+/* 1–3 robots (3.2): equal-height tiles in a row; one column below 1100. */
+.fleet__big { display: grid; grid-template-columns: repeat(var(--big-n, 3), minmax(0, 1fr)); align-items: stretch; gap: 12px; }
+@media (max-width: 1099px) { .fleet__big { grid-template-columns: minmax(0, 1fr); } }
 .fleet__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 12px; }
 .ftile { display: flex; flex-direction: column; min-width: 0; border-radius: 0; cursor: pointer; }
 .ftile--big, .ftile--grid { border: 1px solid var(--tile-bd); box-shadow: inset 3px 0 0 var(--tile-rule); background: var(--tile-bg); }
 .ftile--big:hover, .ftile--grid:hover { border-color: var(--line-strong); }
-.ftile--big { gap: 16px; min-height: 0; padding: 24px 28px; overflow: hidden; container-type: size; }
+.ftile--big { gap: 16px; min-width: 0; padding: 24px; }
+.bt__status { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.bt__verdict { display: flex; align-items: center; gap: 10px; font-family: var(--font-mono); font-size: clamp(22px, 2.6vw, 32px); font-weight: 600; line-height: 1.1; white-space: nowrap; }
+.bt__verdict.v-ok { color: var(--text-2); }
+.bt__reason { font-size: 17px; font-weight: 500; line-height: 1.35; text-wrap: pretty; }
+.bt__reason.v-ok { color: var(--text-2); }
+.bt__who { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding-top: 14px; border-top: 1px solid var(--line-soft); }
+.bt__id { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
+.bt__name { font-size: 22px; font-weight: 600; line-height: 1.1; white-space: nowrap; }
+.bt__meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; font-size: 13px; }
+.bt__runby { color: var(--text-2); }
+.bt__runby b { color: var(--ink); font-weight: 600; }
+.bt__model { color: var(--text-3); }
+.badge-protocol--plain { display: inline; height: auto; padding: 0; border: 0; background: none; font-size: inherit; color: inherit; letter-spacing: 0.04em; }
+.bt__t1 { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bt__vitals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.bt__vital { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 12px 14px; border: 1px solid var(--line-soft); }
+.bt__vnum { font-family: var(--font-mono); font-size: 20px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bt__vtext { font-size: 15px; font-weight: 500; }
+.bt__bat { margin-top: auto; display: flex; flex-direction: column; gap: 6px; }
+.bt__batrow { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.bt__batnum { font-family: var(--font-mono); font-size: 28px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
+.bt__batnum .ftile__pct { font-size: 13px; }
+.bt__bar { height: 6px; background: var(--line-soft); }
 .ftile--grid { gap: 12px; padding: 20px 20px 18px; min-height: 248px; }
 .ftile__head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-/* Big tile: when name, mode and Run by don't fit on one line, the tags go under the name. */
-.ftile--big .ftile__head { flex-wrap: wrap; row-gap: 8px; }
-.ftile--big .ftile__tags { flex-wrap: wrap; row-gap: 6px; }
-.ftile--big .badge-runby { flex-shrink: 0; }
 .ftile__id { display: flex; align-items: center; gap: 10px; min-width: 0; flex-wrap: wrap; }
 .ftile__name { font-family: var(--font-mono); font-size: 28px; font-weight: 500; line-height: 1; white-space: nowrap; letter-spacing: -0.01em; }
 .ftile--grid .ftile__name { font-size: 18px; }
 .ftile__state { display: flex; align-items: center; gap: 6px; font-family: var(--font-mono); font-size: 13px; font-weight: 500; letter-spacing: 0.04em; white-space: nowrap; }
 .ftile__fresh { font-family: var(--font-mono); font-size: 12px; white-space: nowrap; }
 .ftile__tags { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.ftile__body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 14px; }
-.ftile__left { flex: 0 0 auto; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
-.ftile__right { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
-.ftile--one .ftile__body { flex-direction: row; gap: 32px; }
-.ftile--one .ftile__left { flex: 1 1 0; }
-.ftile--one .ftile__right { padding-left: 32px; border-left: 1px solid var(--line-soft); }
-.ftile__verdict { display: flex; align-items: center; gap: 14px; font-weight: var(--display-weight); font-stretch: var(--display-stretch); line-height: 0.95; white-space: nowrap; letter-spacing: -0.03em; }
-.ftile__verdict .mono { font-size: 0.55em; font-weight: 500; }
 .ftile__mid { display: flex; flex-direction: column; gap: 4px; }
 .ftile__reason { font-size: 18px; line-height: 1.3; text-wrap: pretty; }
 .ftile--grid .ftile__reason { font-size: 15px; line-height: 1.35; }
@@ -281,16 +294,7 @@ p { margin: 0; }
 .ftile--grid .ftile__task { gap: 6px; }
 .ftile__t1 { font-size: 19px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ftile--grid .ftile__t1 { font-size: 15px; font-weight: 400; }
-.ftile__vitals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding-top: 14px; border-top: 1px solid var(--line-soft); }
-.ftile--one .ftile__vitals { padding-top: 0; border-top: 0; }
-.ftile__vitals > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.ftile__vnum { font-family: var(--font-mono); font-size: clamp(22px, 4cqh, 32px); font-weight: 500; line-height: 1.1; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.ftile__bat { display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: 4px 10px; }
-.ftile__bat .microlabel { grid-column: 1 / -1; }
 .ftile__batnum { font-family: var(--font-mono); font-size: clamp(80px, min(54cqw, 34cqh), 240px); font-weight: 500; line-height: 0.9; letter-spacing: -0.05em; font-variant-numeric: tabular-nums; }
-.ftile__batnum.is-full { font-size: clamp(80px, min(36cqw, 34cqh), 240px); }
-.ftile--one .ftile__batnum { font-size: clamp(80px, min(26cqw, 42cqh), 300px); }
-.ftile--one .ftile__batnum.is-full { font-size: clamp(80px, min(18cqw, 42cqh), 300px); }
 .ftile--grid .ftile__batnum, .ftile--grid .ftile__batnum.is-full { font-size: 22px; line-height: 1; letter-spacing: -0.02em; }
 .ftile__pct { font-family: var(--font-mono); font-size: 26px; color: var(--text-3); }
 .ftile--grid .ftile__pct { font-size: 12px; letter-spacing: 0; }
@@ -335,9 +339,13 @@ p { margin: 0; }
 .card { flex: 0 0 376px; width: 376px; min-width: 0; overflow-y: auto; overflow-x: hidden; border-left: 1px solid var(--line); background: var(--surface); }
 .card--detail { flex-basis: 400px; width: 400px; }
 .card.is-stop-failed { border-left: 2px solid var(--fault); background: var(--fault-bg); }
-.card--sheet { position: absolute; left: 0; right: 0; bottom: 0; width: auto; max-height: 86%; border-left: 0; border-top: 1px solid var(--line-strong); border-radius: 0; background: var(--surface); z-index: 5; box-shadow: var(--shadow-lift); }
+/* A sheet from the bottom (phones; on the map also portrait tablets): at most 56% of the screen, scrolls inside,
+   slides up in 0.22 s (not with reduced motion). The map under it doesn't move. */
+.card--sheet { position: absolute; left: 0; right: 0; bottom: 0; width: auto; max-height: 56vh; border-left: 0; border-top: 1px solid var(--line-strong); border-radius: 0; background: var(--surface); z-index: 5; box-shadow: 0 -20px 40px -24px rgba(0, 0, 0, 0.45); animation: sheet-up 0.22s ease-out; }
+@keyframes sheet-up { from { transform: translateY(100%); } to { transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) { .card--sheet { animation: none; } }
 .card--sheet.is-stop-failed { border-left: 0; border-top: 2px solid var(--fault); }
-.card--drive { top: 22%; max-height: none; }
+.card--drive { top: 0; max-height: none; animation: none; }
 .card__in { display: flex; flex-direction: column; gap: 0; padding: 0; }
 .card__in > * { padding-left: 20px; padding-right: 20px; }
 .card--detail .card__in > * { padding-left: 24px; padding-right: 24px; }
@@ -354,6 +362,7 @@ p { margin: 0; }
 .c-note { padding-top: 14px; padding-bottom: 18px; border-top: 1px solid var(--line-soft); font-size: 13px; color: var(--text-2); text-wrap: pretty; }
 .card__grab { height: 28px; margin: 0; padding: 0 !important; border: 0; background: transparent; display: flex; justify-content: center; align-items: center; touch-action: none; }
 .card__grab span { width: 44px; height: 4px; border-radius: 2px; background: var(--line-strong); }
+.card__grab--static { height: 18px; align-items: flex-end; }
 .card__head { display: flex; flex-direction: column; gap: 8px; }
 .card__row { display: flex; align-items: center; gap: 8px; min-height: 40px; }
 .card__title { flex: 1; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; }
@@ -397,7 +406,18 @@ p { margin: 0; }
 .ccause--tease .ccause__lead { font-size: 14px; }
 
 /* drive */
-.drive { display: flex; flex-direction: column; gap: 16px; }
+.drive { display: flex; flex-direction: column; gap: 12px; }
+.drive__center { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 100%; }
+/* The drive mini-map (3.2): a live crop centred on the robot, heading up. 200 px on a desktop, 150 in the tablet
+   dock, 190 on a phone. */
+.dmap { position: relative; width: 100%; height: 200px; overflow: hidden; border: 1px solid var(--line); background: var(--map-floor); }
+.dmap > svg { display: block; }
+.dmap__chip { position: absolute; left: 8px; top: 8px; display: inline-flex; align-items: center; gap: 6px; padding: 3px 7px; border: 1px solid var(--line); background: var(--surface); font-family: var(--font-mono); font-size: 11px; font-weight: 500; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink); pointer-events: none; }
+.dmap__live { width: 6px; height: 6px; border-radius: 50%; background: var(--ink); }
+.dmap__scale { position: absolute; right: 8px; bottom: 8px; display: flex; align-items: center; gap: 6px; padding: 2px 6px; background: var(--surface); font-family: var(--font-mono); font-size: 11px; color: var(--text-3); pointer-events: none; }
+.dmap__bar { display: inline-block; height: 5px; border: 1.5px solid var(--text-3); border-top: 0; }
+.dmap__name, .dmap__fig { font-family: var(--font-mono); font-size: 11px; font-weight: 500; fill: var(--ink); paint-order: stroke; stroke: var(--map-floor); stroke-width: 3px; stroke-linejoin: round; }
+.dmap__fig { font-size: 12px; font-weight: 600; }
 .drive__speed { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .drive__speed .segment button { min-height: 36px; min-width: 0; }
 .drive__guard { text-align: center; }
@@ -456,9 +476,18 @@ p { margin: 0; }
 .maptools__sq { width: 40px; padding: 0 !important; font-size: 16px !important; }
 .mapmode { position: absolute; left: 16px; top: 16px; z-index: 10; cursor: default; }
 .mapmode .segment button { min-height: 40px; }
-.mapkey { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 14px; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: 0; background: var(--surface); box-shadow: var(--shadow-lift); }
-.mapkey__item { display: flex; align-items: center; gap: 8px; height: 34px; font-size: 13px; color: var(--text-2); white-space: nowrap; }
-.mapkey__mark { position: relative; width: 36px; height: 36px; flex-shrink: 0; }
+/* The key (3.2): one list, a mark and two lines a row; the last row goes to Fleet. */
+.mapkey { width: 340px; max-width: calc(100vw - 32px); max-height: calc(100vh - 220px); overflow-y: auto; padding: 4px 18px 14px; border: 1px solid var(--line-strong); border-radius: 0; background: var(--surface); box-shadow: var(--shadow-lift); }
+.mapkey__head { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; }
+.mapkey__item { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line-soft); }
+.mapkey__mark { position: relative; display: flex; justify-content: center; align-items: center; height: 30px; }
+.mapkey__mark .marker__inner { right: auto; width: 24px; }
+.mapkey__text { display: flex; flex-direction: column; min-width: 0; }
+.mapkey__title { font-size: 14px; font-weight: 600; color: var(--ink); }
+.mapkey__desc { font-size: 13px; color: var(--text-2); text-wrap: pretty; }
+.mapkey__other { margin-top: 12px; width: 100%; display: flex; align-items: center; gap: 6px; padding: 10px 12px; border: 1px dashed var(--line-strong); border-radius: 0; background: transparent; color: var(--ink); font-size: 14px; text-align: left; cursor: pointer; }
+.mapkey__other::after { content: "→"; margin-left: auto; }
+.mapkey__other:hover { background: var(--surface-2); }
 .mapchip { position: absolute; left: 16px; top: 64px; z-index: 10; height: 40px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 0; background: var(--surface); color: var(--ink); font-family: var(--font-mono); font-size: 12px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; }
 .mapchip--right { left: auto; right: 16px; top: 16px; }
 .mapscale { position: absolute; left: 16px; display: flex; align-items: flex-end; flex-direction: row-reverse; justify-content: flex-end; gap: 8px; pointer-events: none; z-index: 9; font-size: 11px; color: var(--text-3); }
@@ -484,6 +513,10 @@ p { margin: 0; }
 .confirm__heading { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
 .confirm__heading .segment button { min-height: 36px; min-width: 40px; }
 .confirm__deg { min-width: 40px; text-align: center; align-self: center; }
+/* Replace warning (3.2): what was asked, the question, its order now; Cancel outlined, Replace order ink. */
+.confirm__kicker--ask { color: var(--text-2); text-transform: uppercase; }
+.confirm__ask { font-size: 17px; font-weight: 500; line-height: 1.35; color: var(--ink); text-wrap: pretty; }
+.confirm__order { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; font-size: 15px; margin-top: 2px; }
 .sitemap__stopn { font-family: var(--font-mono); font-size: 13px; font-weight: 600; fill: var(--accent); pointer-events: none; }
 .mapproblem { position: absolute; left: 16px; top: 64px; z-index: 8; color: var(--ink); font-size: 14px; }
 .nomap { flex: 1; overflow-y: auto; padding: 28px 24px; display: flex; flex-direction: column; gap: 20px; }
@@ -555,6 +588,8 @@ p { margin: 0; }
 
 /* activity, topics, users, configuration: restyle only */
 .activity, .topics, .users, .config { flex: 1; min-height: 0; overflow-y: auto; padding: 28px 24px 24px; display: flex; flex-direction: column; gap: 14px; }
+.activity__head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
+.activity__shift { min-height: 40px; font-size: 14px; }
 .activity__bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .activity__bar .page-title { margin-right: 12px; }
 .activity__bar .spacer { min-height: 0; }
@@ -721,26 +756,30 @@ p { margin: 0; }
 /* Below 1100: the map card sits under the map in two columns (actions left; task, vitals, note right);
    the robot page scrolls as one, with its control column first or, while driving, a dock at the bottom. */
 @media (max-width: 1099px) and (min-width: 640px) {
-  .app[data-view="map"] .main, .app[data-view="robot"] .main { flex-direction: column; overflow-y: auto; }
-  .app[data-view="map"] .main__page { flex: 1 0 auto; display: flex; flex-direction: column; }
-  /* At least the floor's own shape; more when the card leaves room, so there's no empty band under it. */
-  .app[data-view="map"] .mapview { flex: 1 0 auto; min-height: max(360px, calc(100vw * 960 / 1600)); }
-  .app[data-view="map"] .card { flex: none; width: auto; overflow: visible; border-left: 0; border-top: 1px solid var(--line-strong); }
-  .app[data-view="map"] .card__in { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .app[data-view="map"] .card__in > * { grid-column: 2; }
-  .app[data-view="map"] .card__in > .c-head, .app[data-view="map"] .card__in > .c-reason { grid-column: 1 / -1; }
-  .app[data-view="map"] .card__in > .c-main { grid-column: 1; grid-row: span 3; border-right: 1px solid var(--line-soft); }
-  .app[data-view="map"] .c-main + .c-side { border-top: 0; }
+  .app[data-view="robot"] .main { flex-direction: column; overflow-y: auto; }
+  /* The map card (3.2 revision 4). A landscape tablet 900 px or wider keeps it on the right, 340 px, as on a desktop.
+     A portrait one (or a window under 900) gets a sheet pinned to the bottom of the screen, two columns inside. */
+  .app[data-view="map"] .card:not(.card--sheet) { flex-basis: 340px; width: 340px; }
+  .app[data-view="map"] .card--sheet { position: fixed; z-index: 15; }
+  .app[data-view="map"] .card--sheet .card__in { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .app[data-view="map"] .card--sheet .card__in > * { grid-column: 2; }
+  .app[data-view="map"] .card--sheet .card__in > .c-head, .app[data-view="map"] .card--sheet .card__in > .c-reason,
+  .app[data-view="map"] .card--sheet .card__in > .card__grab { grid-column: 1 / -1; }
+  .app[data-view="map"] .card--sheet .card__in > .c-main { grid-column: 1; grid-row: span 3; border-right: 1px solid var(--line-soft); }
+  .app[data-view="map"] .card--sheet .c-main + .c-side { border-top: 0; }
   .app[data-view="robot"] .main__page { flex: none; order: 2; }
   .app[data-view="robot"] .detail { overflow: visible; }
   .app[data-view="robot"] .card--detail { flex: none; width: auto; order: 1; overflow: visible; border-left: 0; border-bottom: 1px solid var(--line-strong); }
   .app[data-view="robot"] .card--detail .card__task { display: none; }
   .app[data-view="robot"] .card--detail.is-driving { order: 3; position: sticky; bottom: 0; z-index: 6; border-bottom: 0; border-top: 1px solid var(--line-strong); box-shadow: 0 -16px 32px -20px rgba(0, 0, 0, 0.35); }
-  .card--detail.is-driving .c-main { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); grid-template-areas: "stop pad read" "mode pad done"; gap: 12px 24px; align-items: center; padding-top: 16px; padding-bottom: 16px; }
+  /* The drive dock: stop and speed mode left; the mini-map (150 px) over the pad (180 px) in the middle; readouts and Done right. */
+  .card--detail.is-driving .c-main { display: grid; grid-template-columns: minmax(0, 1fr) 280px minmax(0, 1fr); grid-template-areas: "stop pad read" "mode pad done"; gap: 12px 24px; align-items: center; padding-top: 16px; padding-bottom: 16px; }
   .card--detail.is-driving .stopblock { grid-area: stop; }
   .card--detail.is-driving .drive { display: contents; }
   .card--detail.is-driving .drive__speed { grid-area: mode; }
-  .card--detail.is-driving .joy { grid-area: pad; width: 200px; }
+  .card--detail.is-driving .drive__center { grid-area: pad; }
+  .card--detail.is-driving .dmap { height: 150px; }
+  .card--detail.is-driving .joy { width: 180px; }
   .card--detail.is-driving .drive__read { grid-area: read; }
   .card--detail.is-driving .drive__read { grid-template-columns: 1fr; gap: 10px; }
   .card--detail.is-driving .drive__value { font-size: 18px; }
@@ -761,7 +800,8 @@ p { margin: 0; }
   .locked__card { position: static; transform: none; width: auto; }
   .mapmode { left: 10px; top: auto; bottom: 40px; }
   /* Driving on a phone: stop, pad and Done driving on one screen. */
-  .card--detail.is-driving .joy { max-width: 200px; }
+  .card--detail.is-driving .c-main { padding-top: 16px; }
+  .card--detail.is-driving .dmap { height: 190px; }
   .card--detail.is-driving .drive { gap: 10px; }
   .card--detail.is-driving .drive__speed > .mono, .card--detail.is-driving .drive__num .meter, .card--detail.is-driving .drive__num > .mono { display: none; }
   .card--detail.is-driving .drive__value { font-size: 18px; }

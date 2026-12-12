@@ -133,8 +133,12 @@ export function Activity({ ctx }: { ctx: PanelContext }) {
   const time = (r: Row) => (new Date(r.ts * 1000).toDateString() === new Date(now).toDateString() ? clock(new Date(r.ts * 1000)) : eventTime(r.ts, now));
   return (
     <div className="activity">
-      <div className="activity__bar">
+      {/* 3.2: with Pro, the shift report is one step away. Core has no shift report, so no link. */}
+      <div className="activity__head">
         <span className="page-title">Activity</span>
+        {ctx.plugin.shiftReport && <a href="#shift-report" className="btn-outline activity__shift" data-testid="activity-shift-report">Shift report →</a>}
+      </div>
+      <div className="activity__bar">
         <Pick label="Robot" value={robot} options={[["all", "All"], ...uniq((r) => r.robot)]} onChange={setRobot} />
         <Pick label="User" value={user} options={[["all", "All"], ...uniq((r) => r.user)]} onChange={setUser} />
         <Pick label="Command" value={what} options={[["all", "All"], ...uniq((r) => (r.cmd ? r.what : "—"))]} onChange={setWhat} />

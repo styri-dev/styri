@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import type { PanelContext } from "../App";
 import type { RobotModel } from "../bridge";
 
@@ -29,7 +29,7 @@ export function guardLine(t: RobotModel["teleop"]): { text: string; strong: bool
 
 /** Hold to drive. Commands go only while held; the bridge ramps, caps speed, stops short of obstacles
  *  and holds the watchdog. */
-export function Joystick({ robot, send, phone }: { robot: RobotModel; send: PanelContext["send"]; phone: boolean }) {
+export function Joystick({ robot, send, phone, map }: { robot: RobotModel; send: PanelContext["send"]; phone: boolean; map?: ReactNode }) {
   const [held, setHeld] = useState<[number, number] | null>(null); // -1..1 forward, left
   const [released, setReleased] = useState(false);
   const [speed, setSpeed] = useState(SPEEDS[0][1]);
@@ -118,18 +118,11 @@ export function Joystick({ robot, send, phone }: { robot: RobotModel; send: Pane
   const top = robot.limits.max_linear, topTurn = robot.limits.max_angular;
   return (
     <div className="drive">
-      <div className="drive__speed">
-        <span className="microlabel microlabel--sm">SPEED MODE</span>
-        <div className="segment" role="radiogroup" aria-label="Speed" data-testid="drive-speed">
-          {SPEEDS.map(([label, f]) => (
-            <button key={label} type="button" role="radio" aria-checked={speed === f} className={speed === f ? "is-on" : ""}
-              onClick={() => setSpeed(f)}>{label}</button>
-          ))}
-        </div>
-        <span className="mono xsmall text-3">up to {(top * speed).toFixed(2)} m/s</span>
-      </div>
+      {/* 3.2: the live mini-map over the pad; then the readouts, the speed mode (as the design orders them). */}
+      <div className="drive__center">
+      {map}
       <div ref={pad} className={`joy ${held ? "is-held" : ""}`} data-testid="joystick" role="application" aria-label="Hold to drive"
-        style={{ maxWidth: phone ? 250 : 272 }}
+        style={{ maxWidth: map ? (phone ? 230 : 220) : phone ? 250 : 272 }}
         onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); place(e); }}
         onPointerMove={(e) => { if (heldRef.current && e.buttons + e.pressure > 0) place(e); }}
         onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release}>
@@ -137,6 +130,7 @@ export function Joystick({ robot, send, phone }: { robot: RobotModel; send: Pane
         <span className="joy__fwd">FWD</span>
         <div className="joy__knob" style={{ left: `${50 - (held?.[1] ?? 0) * 35}%`, top: `${50 - (held?.[0] ?? 0) * 35}%` }} />
         <span className={`joy__hint ${held || released ? "text-1" : "text-2"}`} data-testid="joy-hint">{hint}</span>
+      </div>
       </div>
       {guard.text && <span className={`drive__guard small ${guard.strong ? "text-1 strong" : "text-2"}`} data-testid="drive-guard">{guard.text}</span>}
       <div className="drive__read">
@@ -152,6 +146,16 @@ export function Joystick({ robot, send, phone }: { robot: RobotModel; send: Pane
           <div className="meter"><div style={{ width: `${Math.min(100, (Math.abs(ang) / topTurn) * 100)}%` }} /></div>
           <span className="mono xsmall text-3">robot {real ? signed(real.angular) : "—"} rad/s</span>
         </div>
+      </div>
+      <div className="drive__speed">
+        <span className="microlabel microlabel--sm">SPEED MODE</span>
+        <div className="segment" role="radiogroup" aria-label="Speed" data-testid="drive-speed">
+          {SPEEDS.map(([label, f]) => (
+            <button key={label} type="button" role="radio" aria-checked={speed === f} className={speed === f ? "is-on" : ""}
+              onClick={() => setSpeed(f)}>{label}</button>
+          ))}
+        </div>
+        <span className="mono xsmall text-3">up to {(top * speed).toFixed(2)} m/s</span>
       </div>
     </div>
   );
