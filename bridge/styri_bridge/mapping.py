@@ -223,6 +223,7 @@ class Settings:
     map: str | None = None     # background: map.yaml, or an image with scale and origin
     graph: str | None = None   # node graph, JSON
     max_off_graph: float = 2.0  # metres from a node, off every edge, before an order is refused
+    shifts: tuple[str, ...] = ()  # optional: the site's shift start times, "HH:MM", for reports (Pilot's shift report)
     control: bool = False
     session_hours: float = 8.0
     stop_requires_login: bool = False  # true: Operator stop needs the login, like every other command
@@ -736,8 +737,28 @@ def from_dict(data: Any, env: dict | None = None) -> tuple[list[RobotMap], list[
     return robots, notes
 
 
+def _shifts(v: Any, problems: list[str]) -> tuple[str, ...]:
+    """site.shifts: when each shift starts, like ["06:00", "14:00", "22:00"]. One to six, each once."""
+    if v is None:
+        return ()
+    if not isinstance(v, list) or not v:
+        problems.append('site.shifts: a list of start times, like ["06:00", "14:00", "22:00"]')
+        return ()
+    out = []
+    for t in v:
+        m = re.fullmatch(r"([01]?\d|2[0-3]):([0-5]\d)", str(t).strip()) if isinstance(t, str) else None
+        if not m:
+            problems.append(f"site.shifts: {t}: a time like 06:00")
+            return ()
+        out.append(f"{int(m[1]):02d}:{m[2]}")
+    if len(out) > 6 or len(set(out)) != len(out):
+        problems.append("site.shifts: one to six start times, each once")
+        return ()
+    return tuple(sorted(out))
+
+
 def _settings(data: dict, env: dict, problems: list[str]) -> Settings:
-    site = _Reader(data.get("site"), "site", problems, {"name", "map", "graph", "max_off_graph"})
+    site = _Reader(data.get("site"), "site", problems, {"name", "map", "graph", "max_off_graph", "shifts"})
     control = _Reader(data.get("control"), "control", problems, {"enabled", "session_hours", "stop_requires_login"})
     vda = _Reader(data.get("vda"), "vda", problems, {"broker", "interface"})
     b = _Reader(vda.data.get("broker"), "vda.broker", problems, {"bundled", "url", "bind", "port", "tls_cert", "tls_key", "username", "password_env",
@@ -757,6 +778,7 @@ def _settings(data: dict, env: dict, problems: list[str]) -> Settings:
         problems.append("vda.broker.client_id: 1 to 23 letters, digits, - or _ (what every MQTT broker accepts)")
     enabled = control.bool("enabled", False) or (env.get("STYRI_CONTROL") or "").strip().lower() in ("1", "true", "yes")
     return Settings(site_name=site.str("name"), map=site.str("map"), graph=site.str("graph"), control=enabled,
+                    shifts=_shifts(site.data.get("shifts"), problems),
                     max_off_graph=site.num("max_off_graph", Settings.max_off_graph, positive=True),
                     session_hours=control.num("session_hours", Settings.session_hours, positive=True),
                     stop_requires_login=control.bool("stop_requires_login", False),
