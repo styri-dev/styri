@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.1.1
+
+3.1.1-rc.1, released as is: only the version changed. Everything below, from 3.1.1-rc.1, is in 3.1.1.
+
 ## 3.1.1-rc.1 (release candidate; 3.1.0 stays the default until 3.1.1 is final)
 
 Fixes from the 3.1.0 dry run. What Styri does is unchanged, except the two points marked below.
