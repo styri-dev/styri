@@ -61,6 +61,17 @@ export function DriveMap({ ctx, r }: { ctx: PanelContext; r: RobotModel }) {
   const others = ctx.robots.filter((v) => v.r.name !== r.name && v.r.pose && !v.r.other_map);
   const floorAt = bg && size ? { x: bg.origin[0], y: bg.origin[1], W: size[0] * bg.scale, H: size[1] * bg.scale } : null;
   const live = !ctx.disc;
+  // A nearby robot's name stays upright and whole inside the frame, clear of the LIVE chip; else it's left out.
+  const chip = { w: 8 + (`${live ? "Live · " : ""}Following ${r.name}`.length * 7.2) + 30, h: 34 };
+  const label = (name: string, x: number, y: number) => {
+    const tw = name.length * 6.8, th = 12;
+    let lx = x + fp * 0.75, ly = y - fp * 0.55;
+    if (lx + tw > w - 4) lx = x - fp * 0.75 - tw;
+    if (ly - th < 4) ly = y + fp * 0.55 + th;
+    if (lx < 4 || lx + tw > w - 4 || ly - th < 4 || ly > h - 4) return null;
+    if (lx < chip.w && ly - th < chip.h) return null;
+    return <text x={lx} y={ly} className="dmap__name">{name}</text>;
+  };
   return (
     <div ref={box} className="dmap" data-testid="drive-map">
       <svg width={w} height={h} role="img"
@@ -104,7 +115,7 @@ export function DriveMap({ ctx, r }: { ctx: PanelContext; r: RobotModel }) {
               <g transform={`translate(${x} ${y})`}>
                 <Footprint kind={v.key} unconfirmed={v.unconfirmed} outline={v.r.off_graph != null} w={fp} heading={heading(v.r.pose!.theta)} />
               </g>
-              <text x={x + fp * 0.75} y={y - fp * 0.55} className="dmap__name">{v.r.name}</text>
+              {label(v.r.name, x, y)}
             </g>
           );
         })}
