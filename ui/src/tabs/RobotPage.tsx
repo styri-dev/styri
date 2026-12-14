@@ -279,7 +279,7 @@ export function RobotPage({ ctx, name, back }: { ctx: PanelContext; name: string
   const card = cardHere ? <RobotCard ctx={ctx} v={v} where="detail" stats={statGrid} /> : null;
   return (
     <div className="detail" style={phone && showCol ? { paddingBottom: ui.sheetH + 16 } : undefined} data-testid="robot-page">
-      <div className={`detail__in ${side ? "detail__in--side" : ""}`}>
+      <div className={`detail__in ${side ? "detail__in--side" : ""} ${side && ui.drive ? "is-driving" : ""}`}>
         <div className={`detail__verdict tile-v-${v.key} ${v.unconfirmed ? "is-stop-failed" : ""}`} data-testid="verdict" data-health={v.health} aria-live="polite">
         <div className="detail__top">
           <nav className="detail__crumb" aria-label="Breadcrumb">

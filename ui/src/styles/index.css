@@ -428,7 +428,7 @@ p { margin: 0; }
    Robot names and the clearance figure are drawn on top, upright. */
 .dmap .sitemap__vfloor text { display: none; }
 .dmap__chip { position: absolute; left: 10px; top: 9px; display: inline-flex; align-items: center; gap: 6px; font-family: var(--font-mono); font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink); pointer-events: none; }
-.dmap__live { width: 7px; height: 7px; border-radius: 50%; background: var(--ok-ink); }
+.dmap__live { width: 7px; height: 7px; border-radius: 50%; background: var(--ink); } /* neutral: colour is robot status only (ci/check_colours.py) */
 .dmap__scale { position: absolute; right: 8px; bottom: 8px; display: flex; align-items: center; gap: 6px; padding: 2px 6px; background: var(--surface); font-family: var(--font-mono); font-size: 11px; color: var(--text-3); pointer-events: none; }
 .dmap__bar { display: inline-block; height: 5px; border: 1.5px solid var(--text-3); border-top: 0; }
 .dmap__name, .dmap__fig { font-family: var(--font-mono); font-size: 11px; font-weight: 500; fill: var(--ink); paint-order: stroke; stroke: var(--map-floor); stroke-width: 3px; stroke-linejoin: round; }
@@ -962,3 +962,18 @@ p { margin: 0; }
 .switch:checked::after { transform: translateX(18px); }
 .switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .switch, .switch::after { transition: none; } }
+/* R5 on a desktop: while driving, the right-hand column rises beside the header, so the stop, the pad and Done
+   driving are all on screen. */
+.detail__in--side.is-driving { display: grid; grid-template-columns: minmax(0, 1fr) 380px; column-gap: 32px; align-items: start; }
+.detail__in--side.is-driving > * { grid-column: 1; }
+.detail__in--side.is-driving > .detail__body { display: contents; }
+.detail__in--side.is-driving .detail__main { grid-column: 1; }
+.detail__in--side.is-driving .detail__side { grid-column: 2; grid-row: 1 / span 4; }
+.detail__side .is-driving .c-main { gap: 10px; }
+.detail__side .is-driving .drive { gap: 8px; }
+.detail__side .is-driving .drive__num .meter, .detail__side .is-driving .drive__num > [data-testid="speed-real"], .detail__side .is-driving .drive__num > .mono:last-child:not(.drive__of) { display: none; }
+.detail__side .is-driving .drive__num { gap: 2px; }
+.detail__side .is-driving .drive__value { font-size: 20px; }
+.detail__side .is-driving .drive__reports { display: block; letter-spacing: 0.04em; text-transform: uppercase; }
+.detail__side .is-driving .drive__speed > .microlabel, .detail__side .is-driving .drive__speed > .mono { display: none; }
+.detail__side .is-driving .drive__speed .segment { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }
