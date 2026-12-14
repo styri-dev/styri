@@ -239,7 +239,7 @@ export function RobotPage({ ctx, name, back }: { ctx: PanelContext; name: string
         <div className={`detail__verdict tile-v-${v.key} ${v.unconfirmed ? "is-stop-failed" : ""}`} data-testid="verdict" data-health={v.health} aria-live="polite">
         <div className="detail__top">
           <nav className="detail__crumb" aria-label="Breadcrumb">
-            <button type="button" className="btn-back" onClick={() => ctx.go(back === "map" ? "map" : "fleet", undefined, ui.drive)}>← {backTo}</button>
+            <button type="button" className="btn-back" data-testid="robot-back" onClick={() => ctx.back(back === "map" ? "map" : "fleet", undefined, ui.drive)}>← {backTo}</button>
             <span>/ Robots / <span className="keepcase">{r.name}</span></span>
           </nav>
           <div className="detail__head">

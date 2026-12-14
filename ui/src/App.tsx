@@ -81,6 +81,9 @@ export interface PanelContext {
   ui: PanelUi;
   view: View;
   go: (view: View, id?: string, keepDrive?: boolean) => void;
+  /** An in-app back (a breadcrumb, ← Fleet): the browser's own back when that's where it leads, so Back and the
+   *  in-app back agree and no loop of pages builds up; otherwise to that page. */
+  back: (view: View, id?: string, keepDrive?: boolean) => void;
   openMap: (name: string) => void;
   openRobot: (name: string, opts?: { drive?: boolean }) => void;
   hasMap: boolean;
@@ -185,9 +188,18 @@ export function App({ plugin = {} }: { plugin?: PanelPlugin }) {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [sheetH, setSheetH] = useState(0);
   const sheetRef = useRef<HTMLElement | null>(null);
+  const navRef = useRef<HTMLElement | null>(null);
 
+  // Each page in this tab's history notes the page it was opened from (in the browser's own history state, which
+  // Back and Forward restore), so an in-app back can be the browser's back (see back below).
   useEffect(() => {
-    const on = () => setRoute(parseRoute());
+    const on = (e: HashChangeEvent) => {
+      // Only for the page this event is about: two quick changes fire their events after both have happened.
+      if (e.newURL === location.href && (!history.state || !("styriPrev" in history.state))) {
+        history.replaceState({ ...(history.state ?? {}), styriPrev: e.oldURL.includes("#") ? `#${e.oldURL.split("#")[1]}` : "#fleet" }, "");
+      }
+      setRoute(parseRoute());
+    };
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
   }, []);
@@ -206,6 +218,14 @@ export function App({ plugin = {} }: { plugin?: PanelPlugin }) {
     if (view === "robot" || view === "login") setFrom((f) => (route.view === "robot" || route.view === "login" ? f : route.view));
     location.hash = id ? `${view}/${encodeURIComponent(id)}` : view;
   }, [route.view]);
+  const back = useCallback((view: View, id?: string, keepDrive = false) => {
+    const h = `#${id ? `${view}/${encodeURIComponent(id)}` : view}`;
+    if (history.state?.styriPrev === h) {
+      setPlan(null);
+      if (!keepDrive) setDrive(false);
+      history.back();
+    } else go(view, id, keepDrive);
+  }, [go]);
 
   const access = useMemo(() => accessOf(state.control), [state.control]);
   const robots = useMemo(() => sorted(state.fleet.map((r) => robotView(r, { state, now, name: access.name }))), [state, now, access.name]);
@@ -254,7 +274,7 @@ export function App({ plugin = {} }: { plugin?: PanelPlugin }) {
     go("map");
   };
   const ctx: PanelContext = {
-    state, send, select, retryNow, now, width, phone, wide, disc, access, robots, ui, view, go, openMap, openRobot, hasMap, noRobots,
+    state, send, select, retryNow, now, width, phone, wide, disc, access, robots, ui, view, go, back, openMap, openRobot, hasMap, noRobots,
     theme, themeMode, setThemeMode: (m) => {
       setMode(m);
       try { localStorage.setItem(THEME_KEY, m); } catch { /* private window */ }
@@ -279,8 +299,15 @@ export function App({ plugin = {} }: { plugin?: PanelPlugin }) {
   const tabsAt = wall ? null : phone ? (driving ? null : "bottom") : "top";
   const curTab = view === "robot" || view === "login" ? from : view === "shift-report" ? "incidents" : view;
   const incidentCount = plugin.incidentCount?.(ctx);
+  // A tab bar that scrolls sideways (a narrow phone) keeps the active tab in view.
+  useEffect(() => {
+    const a = navRef.current?.querySelector<HTMLElement>(".tab--active");
+    const nav = navRef.current;
+    if (!a || !nav || nav.scrollWidth <= nav.clientWidth) return;
+    nav.scrollLeft = Math.max(0, a.offsetLeft - (nav.clientWidth - a.offsetWidth) / 2);
+  }, [curTab, tabsAt, width]);
   const tabBar = (
-    <nav className={`tabs tabs--${tabsAt}`} aria-label="Sections">
+    <nav className={`tabs tabs--${tabsAt}`} aria-label="Sections" ref={navRef}>
       {TABS.map(([key, label]) => (
         <a key={key} href={`#${key}`} className={`tab ${curTab === key ? "tab--active" : ""}`} aria-current={curTab === key ? "page" : undefined}
           data-tab={key} onClick={() => { setPlan(null); setDrive(false); }}>
