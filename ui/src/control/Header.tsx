@@ -172,7 +172,7 @@ export function Header({ ctx, bare, hideStrip }: { ctx: PanelContext; bare?: boo
     <>
       <header className="header">
         <div className="brand">
-          <a href="#fleet" className="brand__mark" data-testid="logo-home" aria-label="Styri: go to Fleet" translate="no"
+          <a href="#fleet" className="brand__mark" data-testid="logo-home" aria-label="Styri home" title="Fleet" translate="no"
             onClick={(e) => { e.preventDefault(); ctx.go("fleet"); }}>
             <Logo /><span className="wordmark notranslate" translate="no">styri</span>
           </a>
