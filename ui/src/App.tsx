@@ -285,7 +285,7 @@ export function App({ plugin = {} }: { plugin?: PanelPlugin }) {
   // The card shows on the map and, with control on, beside the robot page.
   const detailName = view === "robot" ? route.id : null;
   const cardRobot = robots.find((v) => v.r.name === (view === "robot" ? detailName : sel));
-  const showCard = !!cardRobot && !wall && ((view === "map" && hasMap) || (view === "robot" && access.control));
+  const showCard = !!cardRobot && !wall && ((view === "map" && hasMap) || (view === "robot" && access.control && phone)); // R4: off a phone the robot page draws its own
   useEffect(() => {
     const el = sheetRef.current;
     if (!el) { setSheetH(0); return; }

@@ -4,6 +4,7 @@ import type { ActivityEvent } from "../bridge";
 import { clock, csv, download, eventTime } from "../format";
 import { auditView, type CommandView } from "../view";
 import { Chain } from "./RobotPage";
+import { type FilterChip, Pick, Toolbar } from "../control/Toolbar";
 
 const AUDIT_EVERY_MS = 2000;
 
@@ -40,18 +41,6 @@ function eventRow(e: ActivityEvent, names: Set<string>): Row {
   return { key: `e${e.id}`, ts: e.ts, user: "—", robot: named ? head : "—", what: named ? rest.join(" · ") : e.msg, cmd: null, note: "", kind: e.kind, level: e.level, source: e.source };
 }
 
-function Pick({ label, value, options, onChange }: { label: string; value: string; options: [string, string][]; onChange: (v: string) => void }) {
-  const on = value !== "all";
-  return (
-    <label className={`filter ${on ? "is-on" : ""}`}>
-      <span className="text-3">{label}</span><b>{options.find(([v]) => v === value)?.[1] ?? "All"}</b><span className="text-3">▾</span>
-      <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
-        {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-      </select>
-    </label>
-  );
-}
-
 /** One "Export ▾" button: JSONL (the audit log, logged in only) or CSV (the events shown). */
 function ExportMenu({ jsonl, onCsv }: { jsonl: string | null; onCsv: () => void }) {
   const [open, setOpen] = useState(false);
@@ -80,7 +69,7 @@ function ExportMenu({ jsonl, onCsv }: { jsonl: string | null; onCsv: () => void 
 }
 
 export function Activity({ ctx }: { ctx: PanelContext }) {
-  const { state, send, access, phone, now } = ctx;
+  const { state, send, access, phone, now, width } = ctx;
   const [robot, setRobot] = useState("all");
   const [user, setUser] = useState("all");
   const [what, setWhat] = useState("all");
@@ -131,39 +120,63 @@ export function Activity({ ctx }: { ctx: PanelContext }) {
     : r.kind === "warning" ? <span className="status status--sm text-1"><span className="mono">▲</span>Warning</span>
     : <span className="status status--sm text-3">—</span>);
   const time = (r: Row) => (new Date(r.ts * 1000).toDateString() === new Date(now).toDateString() ? clock(new Date(r.ts * 1000)) : eventTime(r.ts, now));
+  const robots: [string, string][] = [["all", "All"], ...uniq((r) => r.robot)];
+  const users: [string, string][] = [["all", "All"], ...uniq((r) => r.user)];
+  const commands: [string, string][] = [["all", "All"], ...uniq((r) => (r.cmd ? r.what : "—"))];
+  const statuses: [string, string][] = [["all", "All"], ["problems", "Refused, Rejected, Failed, Not confirmed"]];
+  const pickers = [
+    <Pick key="r" label="Robot" value={robot} options={robots} onChange={setRobot} />,
+    <Pick key="u" label="User" value={user} options={users} onChange={setUser} />,
+    <Pick key="c" label="Command" value={what} options={commands} onChange={setWhat} />,
+    <Pick key="s" label="Status" value={status} options={statuses} onChange={setStatus} />,
+  ];
+  const everyBox = loggedIn && (
+    <label className="tbar__check" title="Refused commands are one line per robot, command and minute. Every attempt is kept for 24 hours.">
+      <input type="checkbox" data-testid="every-attempt" checked={every} onChange={(e) => setEvery(e.target.checked)} />
+      <span>{phone ? "Show every attempt" : "Every attempt"}</span>
+    </label>
+  );
+  const connBox = (
+    <label className="tbar__check" title="Browsers opening and closing this panel">
+      <input type="checkbox" data-testid="show-connections" checked={conns} onChange={(e) => setConns(e.target.checked)} />
+      <span>{phone ? "Show connections" : "Connections"}</span>
+    </label>
+  );
+  // At 834 the two checkboxes are one Show dropdown, so the filter row fits on one line.
+  const show = every ? "every" : conns ? "conns" : "commands";
+  const showPick = (
+    <span className="tbar__show">
+      <Pick label="Show" value={show} all="commands" onChange={(v) => { setEvery(v === "every"); setConns(v === "conns"); }}
+        options={[["commands", "Commands"], ...(loggedIn ? [["every", "Every attempt"] as [string, string]] : []), ["conns", "With connections"]]} />
+    </span>
+  );
+  const label = (opts: [string, string][], v: string) => opts.find(([k]) => k === v)?.[1] ?? v;
+  const chips: FilterChip[] = [
+    ...(robot !== "all" ? [{ label: `Robot: ${robot}`, clear: () => setRobot("all") }] : []),
+    ...(user !== "all" ? [{ label: `User: ${user}`, clear: () => setUser("all") }] : []),
+    ...(what !== "all" ? [{ label: `Command: ${what}`, clear: () => setWhat("all") }] : []),
+    ...(status !== "all" ? [{ label: `Status: ${label(statuses, status)}`, clear: () => setStatus("all") }] : []),
+    ...(every ? [{ label: "Every attempt", clear: () => setEvery(false) }] : []),
+    ...(conns ? [{ label: "Connections", clear: () => setConns(false) }] : []),
+  ];
+  const clearAll = () => { setRobot("all"); setUser("all"); setWhat("all"); setStatus("all"); setEvery(false); setConns(false); };
+  const shiftLink = ctx.plugin.shiftReport && <a href="#shift-report" className="btn-outline activity__shift" data-testid="activity-shift-report">Shift report →</a>;
+  const exportMenu = <ExportMenu jsonl={loggedIn ? (every ? "/audit.jsonl?every=1" : "/audit.jsonl") : null} onCsv={exportCsv} />;
   return (
     <div className="activity">
-      {/* 3.2: with Pro, the shift report is one step away. Core has no shift report, so no link. */}
-      <div className="activity__head">
-        <span className="page-title">Activity</span>
-        {ctx.plugin.shiftReport && <a href="#shift-report" className="btn-outline activity__shift" data-testid="activity-shift-report">Shift report →</a>}
-      </div>
-      <div className="activity__bar">
-        <Pick label="Robot" value={robot} options={[["all", "All"], ...uniq((r) => r.robot)]} onChange={setRobot} />
-        <Pick label="User" value={user} options={[["all", "All"], ...uniq((r) => r.user)]} onChange={setUser} />
-        <Pick label="Command" value={what} options={[["all", "All"], ...uniq((r) => (r.cmd ? r.what : "—"))]} onChange={setWhat} />
-        <Pick label="Status" value={status} options={[["all", "All"], ["problems", "Refused, Rejected, Failed, Not confirmed"]]} onChange={setStatus} />
-        {loggedIn && (
-          <label className={`filter ${every ? "is-on" : ""}`} title="Refused commands are one line per robot, command and minute. Every attempt is kept for 24 hours.">
-            <input type="checkbox" data-testid="every-attempt" checked={every} onChange={(e) => setEvery(e.target.checked)} />
-            <span>Show every attempt</span>
-          </label>
-        )}
-        <label className={`filter ${conns ? "is-on" : ""}`} title="Browsers opening and closing this panel">
-          <input type="checkbox" data-testid="show-connections" checked={conns} onChange={(e) => setConns(e.target.checked)} />
-          <span>Show connections</span>
-        </label>
-        <span className="spacer" />
-        {!phone && <ExportMenu jsonl={loggedIn ? (every ? "/audit.jsonl?every=1" : "/audit.jsonl") : null} onCsv={exportCsv} />}
-      </div>
+      {/* 3.2 (R1): Shift report and Export by the title; filters, then the view options. */}
+      <Toolbar ctx={ctx} title="Activity" testid="activity-toolbar"
+        actions={[...(shiftLink ? [{ node: shiftLink, phone: "row" as const }] : []), { node: exportMenu, phone: "title" }]}
+        filters={<>{pickers}{width < 1100 ? showPick : <span className="tbar__checks">{everyBox}{connBox}</span>}</>}
+        sheet={<><div className="fsheet__grid">{pickers}</div><div className="fsheet__checks">{everyBox}{connBox}</div></>}
+        count={chips.length} chips={chips} results={shown.length} onClear={clearAll} />
       <div className="atable" data-testid="activity">
         {!phone && <div className="arow__grid arow__grid--head"><span>TIME</span><span>USER</span><span>ROBOT</span><span>COMMAND</span><span>STATUS</span></div>}
         {shown.map((r) => phone ? (
           <button key={r.key} type="button" className="arow arow--phone" style={shade(r)} data-kind={r.kind} onClick={() => toggle(r.key)}>
-            <span className="mono xsmall text-2">{time(r)}</span>
-            <span className="minw0"><span className="mono strong">{r.robot}</span> · <span className="strong">{r.what}</span></span>
+            <span className="minw0 arow__what"><span className="strong">{r.what}</span></span>
             {statusOf(r)}
-            <span className={`mono xsmall arow__wide ${r.user === "anonymous" ? "text-3" : ""}`}>{r.user}</span>
+            <span className="mono xsmall text-2 arow__wide">{[time(r), r.robot, r.user].filter((x) => x && x !== "—").join(" · ")}</span>
             {r.note && <span className="small arow__wide arow__note text-2" data-testid="activity-note">{r.note}</span>}
             {open[r.key] && r.cmd && <span className="arow__wide"><Chain chain={r.cmd.chain} /></span>}
           </button>

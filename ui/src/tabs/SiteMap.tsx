@@ -194,7 +194,7 @@ function NoMap({ ctx }: { ctx: PanelContext }) {
   );
 }
 
-let shownMode: "exceptions" | "all" = "exceptions"; // stays as you move between pages
+let shownMode: "exceptions" | "all" = "exceptions"; // D1: Key's Names switch ("all" names every robot); stays as you move between pages
 
 export function SiteMap({ ctx }: { ctx: PanelContext }) {
   if (!ctx.hasMap) return <NoMap ctx={ctx} />;
@@ -239,6 +239,7 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
   const [replaceAsk, setReplaceAsk] = useState(false); // replacing the order of a robot another system runs: asked first
   const [mode, setMode] = useState<"exceptions" | "all">(() => shownMode);
   const pickMode = (m: "exceptions" | "all") => { shownMode = m; setMode(m); };
+  const [hover, setHover] = useState<string | null>(null); // D1: a robot's name shows while the pointer is on it
   const [pane, setPane] = useState<[number, number]>([700, 500]);
   const paneRef = useRef<HTMLDivElement>(null);
   const dragging = useRef<string | null>(null);
@@ -451,8 +452,7 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
   const fpW = Math.max(phone ? 22 : 24, 48 * u); // a footprint's length
   const at = (units: number, min: number) => Math.max(min, units * u);
   const exception = (v: RobotView) => v.unconfirmed || v.key === "fault" || v.key === "warn";
-  const chipped = (v: RobotView) => mode === "all" || v.r.name === ui.sel || v.key === "stale" || v.key === "offline" || v.key === "waiting" || v.driven;
-  if (!editing && !send) boxes.push(phone ? { x: 0, y: visH - 92, w: 240, h: 92 } : { x: 0, y: 0, w: 300, h: 64 }); // Needs attention / All robots
+  const chipped = (v: RobotView) => mode === "all" || v.r.name === ui.sel || v.r.name === hover || v.key === "stale" || v.key === "offline" || v.key === "waiting" || v.driven;
 
   const order = [...placed].sort((a, b) => Number(b.r.name === ui.sel) - Number(a.r.name === ui.sel) || Number(exception(b)) - Number(exception(a)));
   order.forEach((v) => boxes.push({ x: X(v.r.pose!.x) - fpW / 2, y: Y(v.r.pose!.y) - fpW / 2, w: fpW, h: fpW }));
@@ -629,7 +629,8 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
         return (
           <button key={r.id} type="button" className={`marker ${editing || send ? "is-inert" : ""}`} data-robot={r.name} data-marker={v.key} data-mode={modeOf(r)} aria-label={r.name}
             aria-pressed={mine} style={{ left: X(r.pose!.x), top: Y(r.pose!.y), opacity: dimmed ? 0.45 : v.key === "stale" || v.key === "waiting" ? 0.8 : v.key === "offline" ? 0.75 : 1, zIndex: mine ? 4 : 2 }}
-            onPointerDown={stopEv} onPointerUp={stopEv} onClick={() => ui.select(mine ? null : r.name)}>
+            onPointerDown={stopEv} onPointerUp={stopEv} onClick={() => ui.select(mine ? null : r.name)}
+            onPointerEnter={(e) => { if (e.pointerType === "mouse") setHover(r.name); }} onPointerLeave={() => setHover((h) => (h === r.name ? null : h))}>
             <Marker kind={v.key} selected={mine} unconfirmed={v.unconfirmed} outline={r.off_graph != null} w={fpW} heading={(-r.pose!.theta * 180) / Math.PI} mode={modeOf(r)} />
             <span className="marker__inner">{inner}</span>
           </button>
@@ -680,6 +681,10 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
                 <span className="microlabel">Key</span>
                 <button type="button" className="btn-x" aria-label="Close key" onClick={() => setKeyOpen(false)}>×</button>
               </div>
+              <label className="mapkey__names" data-testid="key-names">
+                <span className="mapkey__text"><span className="mapkey__title">Names</span><span className="mapkey__desc">Every robot's name on the map. Off: only robots that need attention, and the one you tap or point at.</span></span>
+                <input type="checkbox" role="switch" className="switch" checked={mode === "all"} onChange={(e) => pickMode(e.target.checked ? "all" : "exceptions")} />
+              </label>
               {KEY.map(({ title, text, mark: { inner, ...mark } }) => (
                 <div key={title} className="mapkey__item" data-key={title}>
                   <span className="mapkey__mark">
@@ -696,15 +701,6 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
               )}
             </div>
           )}
-        </div>
-      )}
-      {!editing && !send && !(phone && (drive || sheetOn)) && (
-        <div className="mapmode" onPointerDown={stopEv} onPointerUp={stopEv}>
-          <div className="segment" role="group" aria-label="Robots on the map" data-testid="map-mode">
-            {(["exceptions", "all"] as const).map((m) => (
-              <button key={m} type="button" aria-pressed={mode === m} className={mode === m ? "is-on" : ""} data-map-mode={m} onClick={() => pickMode(m)}>{m === "all" ? "All robots" : "Needs attention"}</button>
-            ))}
-          </div>
         </div>
       )}
       {!sel && !editing && !send && !phone && <span className="maphint--corner">Tap a robot for its card</span>}

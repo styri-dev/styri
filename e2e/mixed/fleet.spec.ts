@@ -37,7 +37,7 @@ async function setMode(page: Page, robot: string, mode: "listen" | "control") {
   expect(reply.type).toBe("ack");
 }
 
-test("the filter: counts by mode, only that mode's robots, and the Map's Needs attention / All robots switch", async ({ page }) => {
+test("the filter: counts by mode, only that mode's robots, and the Map's Names switch in Key", async ({ page }) => {
   await page.goto("/#fleet");
   await login(page);
   await setMode(page, "agv-08", "listen");
@@ -53,11 +53,17 @@ test("the filter: counts by mode, only that mode's robots, and the Map's Needs a
     await expect(page.locator('.ftile[data-robot="agv-08"]')).toBeVisible();
     await expect(filter.getByTestId("filter-note")).toContainText("1 of 3 shown");
 
-    // v4: the Map has no fleet column; Exceptions / All robots decides what's labelled there.
+    // 3.2 (D1): no toggle on the map. Names come on with the Names switch inside Key; a name shows on hover too.
     await page.goto("/#map");
-    await expect(page.getByTestId("map-mode").locator('[data-map-mode="exceptions"]')).toHaveAttribute("aria-pressed", "true");
-    await page.getByTestId("map-mode").locator('[data-map-mode="all"]').click();
+    await expect(page.getByTestId("map-mode")).toHaveCount(0);
+    await page.locator('button[data-robot="agv-07"]').hover();
+    await expect(page.locator(".maplabel", { hasText: "agv-07" })).toHaveCount(1);
+    await page.getByTestId("map-key").click();
+    const names = page.getByTestId("key-names").getByRole("switch");
+    await expect(names).not.toBeChecked();
+    await names.check();
     for (const name of ["amr-01", "agv-07", "agv-08"]) await expect(page.locator(".maplabel", { hasText: name })).toHaveCount(1);
+    await names.uncheck();
   } finally {
     await setMode(page, "agv-08", "control");
   }

@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import type { PanelContext, View } from "../App";
 import type { AuditRow, MappingRow, RobotModel, Snapshot } from "../bridge";
 import { ModeBadge, MODE_WORD, modeOf, RUN_BY_CONFLICT_NOTE, RUN_BY_MAX, RUN_BY_NOT_SET, runByShown, otherSystem } from "../control/Mode";
-import { TaskPanel } from "../control/RobotCard";
+import { RobotCard, TaskPanel } from "../control/RobotCard";
+import { Sec } from "../control/Section";
 import { auditView, PROTOCOL, type RobotView } from "../view";
 
 const AUDIT_EVERY_MS = 2000;
@@ -39,8 +40,7 @@ function History({ ctx, r }: { ctx: PanelContext; r: RobotModel }) {
   const shown = (a: AuditRow) => a.robot === r.id && !(a.command === "TELEOP" && (a.payload as any)?.event === "start");
   const rows = ctx.state.audit.filter(shown).slice(-HISTORY_ROWS).reverse();
   return (
-    <section className="panel" data-testid="audit">
-      <div className="panel__head"><span className="microlabel">COMMAND HISTORY</span><a href="#activity" className="linksm">All in Activity →</a></div>
+    <Sec label="COMMAND HISTORY" testid="audit" action={<a href="#activity" className="linksm">All in Activity →</a>}>
       {rows.length === 0 && <p className="panel__none">No commands for this robot yet.</p>}
       {rows.map((a) => {
         const { verb, cmd, note } = auditView(a, site);
@@ -54,7 +54,7 @@ function History({ ctx, r }: { ctx: PanelContext; r: RobotModel }) {
           </button>
         );
       })}
-    </section>
+    </Sec>
   );
 }
 
@@ -66,28 +66,47 @@ export function Chain({ chain, wide }: { chain: { label: string; tone: string; s
   );
 }
 
-function Factsheet({ r }: { r: RobotModel }) {
+/** R4: what the header doesn't show (the fact sheet, the robot's ID, its ROS 2 domain, its drive limits), collapsed
+ *  at the foot of the page. */
+function MoreDetails({ ctx, r, snap }: { ctx: PanelContext; r: RobotModel; snap?: Snapshot }) {
   const f = r.factsheet ?? {};
   const type = f.typeSpecification ?? {};
   const actions = (f.protocolFeatures?.agvActions ?? []).map((a: any) => a.actionType).filter(Boolean);
-  const facts: [string, unknown][] = [["Manufacturer", r.vendor ?? f.manufacturer], ["Model", r.model ?? type.seriesName], ["Series", type.seriesName],
+  const facts: [string, unknown][] = [["Robot ID", r.id], ["Serial", f.serialNumber], ["Series", type.seriesName],
     ["Class", type.agvClass], ["Kinematic", type.agvKinematic], ["Spec version", f.version],
     ["Max speed", f.physicalParameters?.speedMax != null ? `${Number(f.physicalParameters.speedMax).toFixed(2)} m/s` : null],
-    ["Max load", type.maxLoadMass != null ? `${type.maxLoadMass} kg` : null], ["Supported actions", actions.join(" · ")]];
+    ["Max load", type.maxLoadMass != null ? `${type.maxLoadMass} kg` : null], ["Supported actions", actions.join(" · ")],
+    ["ROS 2 domain", r.protocol === "ros2" ? snap?.domain ?? ctx.state.hello?.domain : null],
+    ["Drive limits", r.protocol === "ros2" && r.capabilities.can_teleop ? `cmd_vel up to ${r.limits.max_linear.toFixed(2)} m/s, ${r.limits.max_angular.toFixed(2)} rad/s` : null]];
   return (
-    <section className="panel panel--flat" data-testid="factsheet">
-      <span className="microlabel panel__title">FACTSHEET</span>
-      {facts.filter(([, v]) => v != null && v !== "").map(([k, v]) => (
-        <div key={k} className="fact"><span className="text-3">{k}</span><span className="mono small break">{String(v)}</span></div>
-      ))}
-    </section>
+    <details className="rsec rmore" data-testid="more-details">
+      <summary className="microlabel">More details</summary>
+      <div data-testid={r.factsheet ? "factsheet" : undefined}>
+        {facts.filter(([, v]) => v != null && v !== "").map(([k, v]) => (
+          <div key={k} className="fact"><span className="text-3">{k}</span><span className="mono small break">{String(v)}</span></div>
+        ))}
+      </div>
+    </details>
+  );
+}
+
+/** R4: one line of topics, the first three, and the way to all of them. */
+function TopicsLine({ snap }: { snap?: Snapshot }) {
+  const t = snap?.topics ?? [];
+  return (
+    <Sec label={`TOPICS · ${t.length}`} testid="topics-line">
+      <span className="rtopics small">
+        {t.slice(0, 3).map((x, i) => <span key={x.name} className="mono">{i > 0 && <span className="text-3"> · </span>}{x.name}</span>)}
+        {t.length > 3 && <span className="text-3"> …</span>}
+        <a href="#topics" className="linksm">All topics →</a>
+      </span>
+    </Sec>
   );
 }
 
 function Errors({ r }: { r: RobotModel }) {
   return (
-    <section className="panel panel--flat" data-testid="errors">
-      <span className="microlabel panel__title">ERRORS · VDA 5050</span>
+    <Sec label="ERRORS · VDA 5050" testid="errors">
       {r.errors.length === 0 && <span className="panel__line">No errors reported.</span>}
       {r.errors.map((e) => (
         <div key={`${e.type}-${e.description}`} className="err">
@@ -95,7 +114,7 @@ function Errors({ r }: { r: RobotModel }) {
           <span className="err__text"><span className="mono">{e.type}</span><span className="text-2">{e.description}</span></span>
         </div>
       ))}
-    </section>
+    </Sec>
   );
 }
 
@@ -126,20 +145,27 @@ function MappingBanner({ rows }: { rows: MappingRow[] }) {
 
 /** What gives the robot its orders, as a label: Styri in control, whatever it says; in listen the label, or Not set.
  *  An admin edits it here. It never changes who may command the robot: the mode does. */
-function RunBy({ ctx, r }: { ctx: PanelContext; r: RobotModel }) {
-  const [text, setText] = useState<string | null>(null); // null: not editing
+type Edit = [string | null, (t: string | null) => void]; // null: not editing
+
+function RunByLine({ ctx, r, edit: [text, setText] }: { ctx: PanelContext; r: RobotModel; edit: Edit }) {
   const shown = runByShown(r), admin = ctx.access.admin;
+  return (
+    <span className="runby small" data-testid="run-by-line">
+      <span className="text-2">Run by </span>
+      <span className={shown === RUN_BY_NOT_SET ? "text-3" : "strong"} data-testid="run-by">{shown}</span>
+      {admin && text === null && (
+        <button type="button" className="runby__edit" data-testid="run-by-edit" onClick={() => setText(r.run_by ?? "")}>Edit</button>
+      )}
+      {modeOf(r) === "control" && r.run_by && <span className="text-3"> · in Listen: {r.run_by}</span>}
+    </span>
+  );
+}
+
+function RunByForm({ ctx, r, edit: [text, setText] }: { ctx: PanelContext; r: RobotModel; edit: Edit }) {
+  const admin = ctx.access.admin;
   const save = () => { ctx.send({ action: "SET_RUN_BY", robot: r.id, run_by: (text ?? "").trim() }); setText(null); };
   return (
     <>
-      <span className="runby small" data-testid="run-by-line">
-        <span className="text-2">Run by </span>
-        <span className={shown === RUN_BY_NOT_SET ? "text-3" : "strong"} data-testid="run-by">{shown}</span>
-        {modeOf(r) === "control" && r.run_by && <span className="text-3"> · in Listen: {r.run_by}</span>}
-        {admin && text === null && (
-          <button type="button" className="runby__edit" data-testid="run-by-edit" onClick={() => setText(r.run_by ?? "")}>Edit</button>
-        )}
-      </span>
       {admin && text !== null && (
         <form className="ask ask--add runby__form" data-testid="run-by-form" onSubmit={(e) => { e.preventDefault(); save(); }}>
           <label className="field">
@@ -178,14 +204,12 @@ function ModePanel({ ctx, r }: { ctx: PanelContext; r: RobotModel }) {
     : "Styri stops sending it anything. A drive in progress ends now; the robot keeps whatever task it has.";
   const runBy = other === "control" ? otherSystem(r.run_by) : "";
   return (
-    <section className="panel modepanel" data-testid="mode-panel" data-mode={mode}>
-      <span className="microlabel">LISTEN OR CONTROL</span>
-      <span className="small">{what}</span>
-      <RunBy ctx={ctx} r={r} />
-      {!ctx.access.admin && <span className="small text-3">Only an admin can change it.</span>}
-      {ctx.access.admin && !asking && (
+    <Sec label="LISTEN OR CONTROL" className="modepanel" testid="mode-panel" data-mode={mode}
+      action={ctx.access.admin && !asking && (
         <button type="button" className="btn-outline" data-testid="mode-change" onClick={() => setAsking(true)}>Switch to {MODE_WORD[other].toLowerCase()}</button>
-      )}
+      )}>
+      <span className="rsec__text">{what}</span>
+      {!ctx.access.admin && <span className="small text-3">Only an admin can change it.</span>}
       {ctx.access.admin && asking && (
         <div className="ask" data-testid="mode-confirm" data-run-by={runBy || undefined}>
           {runBy
@@ -197,7 +221,7 @@ function ModePanel({ ctx, r }: { ctx: PanelContext; r: RobotModel }) {
           </div>
         </div>
       )}
-    </section>
+    </Sec>
   );
 }
 
@@ -216,6 +240,7 @@ export function RobotPage({ ctx, name, back }: { ctx: PanelContext; name: string
   const id = v?.r.id;
   const { send } = ctx;
   const loggedIn = access.loggedIn;
+  const edit = useState<string | null>(null);
   // Not every command makes an Activity event (a drive doesn't), so ask on a timer.
   useEffect(() => {
     if (!loggedIn || !id) return;
@@ -228,14 +253,33 @@ export function RobotPage({ ctx, name, back }: { ctx: PanelContext; name: string
   const r = v.r;
   const snap = state.snapshots[r.index];
   const showCol = access.control;
+  // R4: on a tablet the controls are one card under the header; from 1100 px a 380 px column on the right.
+  // On a phone they stay the sheet from the bottom (App draws it).
+  const cardHere = showCol && !phone;
+  // R5: driving on a tablet (to 1300 px, so 1180 landscape too), the card becomes a dock along the bottom.
+  const dock = cardHere && ui.drive && width < 1300;
+  const side = cardHere && width >= 1100 && !dock;
   const stats = vitals(v, snap);
-  const cols = statCols(stats.length, phone ? 2 : width >= 1100 ? 4 : 3);
+  const cols = cardHere ? 3 : statCols(stats.length, phone ? 2 : width >= 1100 ? 4 : 3);
   const reason = v.key !== "ok" || r.off_graph != null ? (v.reason || r.reason) : "";
   const backTo = back === "map" ? "Map" : "Fleet";
   const maker = [r.vendor, r.model].filter(Boolean).join(" ");
+  const statGrid: ReactNode = (
+    <div className="vitals" style={{ gridTemplateColumns: `repeat(${cols},minmax(0,1fr))` }}>
+      {stats.map((t, i) => (
+        <div key={t.label} className={`vital ${t.warn ? "is-warn" : ""}`} data-label={t.label} title={t.source ?? undefined}
+          style={i === stats.length - 1 && stats.length % cols === 1 && cols > 1 && !cardHere ? { gridColumn: "1 / -1" } : undefined}>
+          <span className="vital__label">{t.warn && "▲ "}{t.label}</span>
+          <span className={`vital__value ${v.dim ? "is-dim" : ""}`}>{t.value}<span className="unit"> {t.unit}</span></span>
+          {t.bar != null && <div className="meter meter--thin"><div style={{ width: `${t.bar}%`, background: v.batteryLow ? "var(--warn)" : "var(--text-2)" }} /></div>}
+        </div>
+      ))}
+    </div>
+  );
+  const card = cardHere ? <RobotCard ctx={ctx} v={v} where="detail" stats={statGrid} /> : null;
   return (
     <div className="detail" style={phone && showCol ? { paddingBottom: ui.sheetH + 16 } : undefined} data-testid="robot-page">
-      <div className="detail__in">
+      <div className={`detail__in ${side ? "detail__in--side" : ""}`}>
         <div className={`detail__verdict tile-v-${v.key} ${v.unconfirmed ? "is-stop-failed" : ""}`} data-testid="verdict" data-health={v.health} aria-live="polite">
         <div className="detail__top">
           <nav className="detail__crumb" aria-label="Breadcrumb">
@@ -251,36 +295,35 @@ export function RobotPage({ ctx, name, back }: { ctx: PanelContext; name: string
             <span className="badge-protocol" data-protocol={r.protocol}>{PROTOCOL[r.protocol]}</span>
             <ModeBadge r={r} />
             {v.paused && <span className="chip-paused chip-paused--detail" title={v.pausedText?.long} data-testid="paused">❚❚ {v.pausedText?.short}</span>}
-            <span className="small text-3">{[maker, `run by ${runByShown(r)}`].filter(Boolean).join(" · ")}</span>
+            {maker && <span className="small text-2">{maker} ·</span>}
+            <RunByLine ctx={ctx} r={r} edit={edit} />
           </div>
+          <RunByForm ctx={ctx} r={r} edit={edit} />
         </div>
         {reason && <div className="verdict"><span className="verdict__reason">{reason}</span></div>}
         </div>
-        {access.auth && <ModePanel ctx={ctx} r={r} />}
-        {ctx.plugin.robotTools?.(ctx, r)}
-        {!ctx.disc && <MappingBanner rows={snap?.mappings ?? []} />}
-        <div className="vitals" style={{ gridTemplateColumns: `repeat(${cols},minmax(0,1fr))` }}>
-          {stats.map((t, i) => (
-            <div key={t.label} className={`vital ${t.warn ? "is-warn" : ""}`} data-label={t.label} title={t.source ?? undefined}
-              style={i === stats.length - 1 && stats.length % cols === 1 && cols > 1 ? { gridColumn: "1 / -1" } : undefined}>
-              <span className="vital__label">{t.warn && "▲ "}{t.label}</span>
-              <span className={`vital__value ${v.dim ? "is-dim" : ""}`}>{t.value}<span className="unit"> {t.unit}</span></span>
-              {t.bar != null && <div className="meter meter--thin"><div style={{ width: `${t.bar}%`, background: v.batteryLow ? "var(--warn)" : "var(--text-2)" }} /></div>}
-            </div>
-          ))}
-        </div>
-        {(phone || !showCol) && <div className="panel"><TaskPanel ctx={ctx} v={v} /></div>}
-        {r.vehicle_stop && <p className="vstop" role="alert">Vehicle safety stop active. Reset it at the vehicle.</p>}
-        {r.warnings.map((w) => <p key={w} className="tone-warn small" role="status">{w}</p>)}
-        {loggedIn && <History ctx={ctx} r={r} />}
-        {r.protocol === "vda5050" && <div className="detail__pair"><Factsheet r={r} /><Errors r={r} /></div>}
-        {r.protocol === "ros2" && (
-          <section className="panel panel--ros">
-            <span className="microlabel">ROS 2</span>
-            <span className="small text-2">Domain {snap?.domain ?? state.hello?.domain} · {snap?.topics.length ?? 0} topics{r.capabilities.can_teleop ? <> · <span className="mono">cmd_vel</span> limited to {r.limits.max_linear.toFixed(2)} m/s, {r.limits.max_angular.toFixed(2)} rad/s</> : ""}.</span>
-            <a href="#topics" className="linksm">Open Topics →</a>
-          </section>
+        {card && !side && !dock && <div className="rctrl">{card}</div>}
+        {!cardHere && (
+          <>
+            {statGrid}
+            {(phone || !showCol) && <div className="rtask"><TaskPanel ctx={ctx} v={v} /></div>}
+          </>
         )}
+        <div className="detail__body">
+          <div className="detail__main">
+            {!ctx.disc && <MappingBanner rows={snap?.mappings ?? []} />}
+            {r.vehicle_stop && <p className="vstop" role="alert">Vehicle safety stop active. Reset it at the vehicle.</p>}
+            {r.warnings.map((w) => <p key={w} className="tone-warn small" role="status">{w}</p>)}
+            {access.auth && <ModePanel ctx={ctx} r={r} />}
+            {ctx.plugin.robotTools?.(ctx, r)}
+            {loggedIn && <History ctx={ctx} r={r} />}
+            {r.protocol === "vda5050" && <Errors r={r} />}
+            {r.protocol === "ros2" && <TopicsLine snap={snap} />}
+            <MoreDetails ctx={ctx} r={r} snap={snap} />
+          </div>
+          {side && <aside className="detail__side">{card}</aside>}
+        </div>
+        {dock && <div className="rdock" data-testid="drive-dock">{card}</div>}
       </div>
     </div>
   );

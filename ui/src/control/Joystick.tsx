@@ -136,23 +136,26 @@ export function Joystick({ robot, send, phone, map }: { robot: RobotModel; send:
       <div className="drive__read">
         <div className="drive__num">
           <span className="microlabel microlabel--sm">LINEAR</span>
-          <span className="drive__value"><span data-testid="speed">{signed(lin)}</span><span className="unit"> / {top.toFixed(2)} m/s</span></span>
+          <span className="drive__value"><span data-testid="speed">{signed(lin)}</span></span>
+          <span className="drive__of mono xsmall text-3">of {top.toFixed(2)} m/s</span>
           <div className="meter"><div style={{ width: `${Math.min(100, (Math.abs(lin) / top) * 100)}%` }} /></div>
           <span className="mono xsmall text-3" data-testid="speed-real">robot {real ? signed(real.linear) : "—"} m/s</span>
         </div>
         <div className="drive__num">
           <span className="microlabel microlabel--sm">ANGULAR</span>
-          <span className="drive__value">{signed(ang)}<span className="unit"> / {topTurn.toFixed(2)} rad/s</span></span>
+          <span className="drive__value">{signed(ang)}</span>
+          <span className="drive__of mono xsmall text-3">of {topTurn.toFixed(2)} rad/s</span>
           <div className="meter"><div style={{ width: `${Math.min(100, (Math.abs(ang) / topTurn) * 100)}%` }} /></div>
           <span className="mono xsmall text-3">robot {real ? signed(real.angular) : "—"} rad/s</span>
         </div>
       </div>
+      <span className="drive__reports mono xsmall text-3">Robot reports {real ? signed(real.linear) : "—"} m/s · {real ? signed(real.angular) : "—"} rad/s</span>
       <div className="drive__speed">
         <span className="microlabel microlabel--sm">SPEED MODE</span>
         <div className="segment" role="radiogroup" aria-label="Speed" data-testid="drive-speed">
           {SPEEDS.map(([label, f]) => (
             <button key={label} type="button" role="radio" aria-checked={speed === f} className={speed === f ? "is-on" : ""}
-              onClick={() => setSpeed(f)}>{label}</button>
+              onClick={() => setSpeed(f)}>{label}{f === SPEEDS[0][1] ? ` ≤ ${(top * f).toFixed(2)}` : ""}</button>
           ))}
         </div>
         <span className="mono xsmall text-3">up to {(top * speed).toFixed(2)} m/s</span>

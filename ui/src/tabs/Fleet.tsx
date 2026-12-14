@@ -233,15 +233,17 @@ export function Fleet({ ctx }: { ctx: PanelContext }) {
           </span>
           <div className="fleet__count"><span className="microlabel">FLEET · {count}</span><span className="mono xsmall text-3">{license}</span></div>
         </div>
-        {n > 3 && (
-          <div className="segment" role="group" aria-label="Fleet layout">
-            {(["grid", "list"] as const).map((m) => (
-              <button key={m} type="button" aria-pressed={mode === m} className={mode === m ? "is-on" : ""} onClick={() => setPicked(m)}>{m === "grid" ? "Grid" : "List"}</button>
-            ))}
-          </div>
-        )}
       </div>
-      {n > 1 && <FleetFilter ctx={ctx} />}
+      {n > 1 && <FleetFilter ctx={ctx} view={n > 3 ? (icons) => (
+        <div className={`segment ${icons ? "segment--icons" : ""}`} role="group" aria-label="Fleet layout">
+          {(["grid", "list"] as const).map((m) => (
+            <button key={m} type="button" aria-pressed={mode === m} className={mode === m ? "is-on" : ""} onClick={() => setPicked(m)}
+              aria-label={m === "grid" ? "Grid" : "List"} title={m === "grid" ? "Grid" : "List"}>
+              {icons ? <span aria-hidden="true">{m === "grid" ? "▦" : "☰"}</span> : m === "grid" ? "Grid" : "List"}
+            </button>
+          ))}
+        </div>
+      ) : undefined} />}
       {robots.length === 0 && n > 0 && <NoneShown />}
       {big && (
         <div className="fleet__big" style={{ ["--big-n" as string]: Math.max(1, robots.length) }}>

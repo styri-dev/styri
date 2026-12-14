@@ -1,7 +1,7 @@
-import { type Ref, useRef } from "react";
+import { type ReactNode, type Ref, useRef } from "react";
 import type { PanelContext } from "../App";
 import { clock } from "../format";
-import { destOf, HARDWARE_STOP, progressOf, PROTOCOL, type RobotView, stopOnly, verbOf } from "../view";
+import { auditView, destOf, HARDWARE_STOP, progressOf, PROTOCOL, type RobotView, stopOnly, verbOf } from "../view";
 import { Spinner } from "./Header";
 import { DriveMap } from "./DriveMap";
 import { Joystick } from "./Joystick";
@@ -141,7 +141,15 @@ export function CauseTease({ ctx }: { ctx: PanelContext }) {
   );
 }
 
-export function RobotCard({ ctx, v, where, ref }: { ctx: PanelContext; v: RobotView; where: "map" | "detail"; ref?: Ref<HTMLElement> }) {
+/** R4: the robot's last command, under its task on the robot page. */
+function LastCommand({ ctx, v }: { ctx: PanelContext; v: RobotView }) {
+  const a = [...ctx.state.audit].reverse().find((x) => x.robot === v.r.id && !(x.command === "TELEOP" && (x.payload as any)?.event === "start"));
+  if (!a) return null;
+  const { verb } = auditView(a, ctx.state.hello?.site);
+  return <span className="card__last mono xsmall text-3" data-testid="last-command">Last command · {verb} · {a.user} · {clock(new Date(a.time)).slice(0, 5)}</span>;
+}
+
+export function RobotCard({ ctx, v, where, ref, stats }: { ctx: PanelContext; v: RobotView; where: "map" | "detail"; ref?: Ref<HTMLElement>; stats?: ReactNode }) {
   const { access, disc, phone, ui, state, plugin } = ctx;
   const r = v.r;
   const { main, sec: secondary, line, canDrive, off, driveWhy } = actionsFor(v, ctx, where);
@@ -150,6 +158,7 @@ export function RobotCard({ ctx, v, where, ref }: { ctx: PanelContext; v: RobotV
   const driveHere = drive && where === "detail"; // the pad is on the robot's page
   const driveAway = drive && where === "map"; // on the map: the driving state, and a way back to the pad
   const collapsed = phone && !drive && (where === "detail" || !ui.sheetOpen);
+  const phoneDrive = collapsed && where === "detail"; // B11: the phone robot page keeps Drive
   const stopHere = access.stop && r.capabilities.can_stop && !listen;
   const notice = state.notice && state.notice.robot === r.id && ctx.now - state.notice.at < NOTICE_MS ? state.notice.text : "";
   const shownLine = notice || line;
@@ -264,19 +273,27 @@ export function RobotCard({ ctx, v, where, ref }: { ctx: PanelContext; v: RobotV
           {!drive && lineInMain && !(collapsed && !main && !listen) && (
             <span className={`card__line ${notice && !quiet ? "text-1 strong" : "text-2"}`} data-testid={notice ? "notice" : "card-line"}>{shownLine}</span>
           )}
-          {!drive && !collapsed && driveWhy && (
+          {!drive && (!collapsed || phoneDrive) && driveWhy && (
             <div className="card__nodrive" data-testid="drive-unavailable">
               <button type="button" className="btn-sec" disabled aria-describedby={`nodrive-${r.name}`}>Drive</button>
               <span id={`nodrive-${r.name}`} className="card__nodrivewhy">{driveWhy}</span>
             </div>
           )}
-          {!drive && !collapsed && secondary.length > 0 && (
-            <div className="card__sec" style={{ gridTemplateColumns: `repeat(${secondary.length},minmax(0,1fr))` }}>
-              {secondary.map((k) => <button key={k} type="button" className="btn-sec" disabled={off} onClick={() => act(k)}>{LABEL[k]}</button>)}
-            </div>
-          )}
+          {!drive && (collapsed ? (phoneDrive ? secondary.filter((k) => k === "drive") : []) : secondary).length > 0 && (() => {
+            const keys = collapsed ? secondary.filter((k) => k === "drive") : secondary;
+            return (
+              <div className="card__sec" style={{ gridTemplateColumns: `repeat(${keys.length},minmax(0,1fr))` }}>
+                {keys.map((k) => <button key={k} type="button" className="btn-sec" disabled={off} data-testid={k === "drive" ? "drive-open" : undefined} onClick={() => act(k)}>{LABEL[k]}</button>)}
+              </div>
+            );
+          })()}
         </div>
-        {where === "detail" && !phone && !driveHere && <div className="card__task"><TaskPanel ctx={ctx} v={v} /></div>}
+        {where === "detail" && !phone && !driveHere && (
+          <div className="card__body">
+            <div className="card__task"><TaskPanel ctx={ctx} v={v} />{ctx.access.loggedIn && <LastCommand ctx={ctx} v={v} />}</div>
+            {stats && <div className="card__stats">{stats}</div>}
+          </div>
+        )}
         {(showTask || showVitals) && (
           <div className="c-side">
             {showTask && (

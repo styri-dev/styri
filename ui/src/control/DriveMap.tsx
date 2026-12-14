@@ -7,7 +7,7 @@ import type { RobotModel } from "../bridge";
 import { Footprint, useFloor } from "../tabs/SiteMap";
 import { modeOf } from "./Mode";
 
-const METRES_TALL = 5; // the crop shows five metres from top to bottom
+const PX_PER_UNIT = 0.5;
 const ROBOT_AT = 0.68; // the robot sits low in the crop: more of what's ahead shows
 const ARC = (35 * Math.PI) / 180; // the clearance arc spans 35° either side of straight ahead
 const UNITS = 1600; // the main map's units across the floor: footprints and aisles are the same size here
@@ -40,7 +40,8 @@ export function DriveMap({ ctx, r }: { ctx: PanelContext; r: RobotModel }) {
   const floorW = bg && size ? size[0] * bg.scale : xs.length ? Math.max(4, Math.max(...xs) - Math.min(...xs) + 3) : 10;
   const unit = floorW / UNITS; // metres per map unit
 
-  const s = h / METRES_TALL; // pixels per metre
+  // R5: the same scale at every width, about half a pixel per map unit: a bigger map shows more floor, not bigger robots.
+  const s = PX_PER_UNIT / unit; // pixels per metre
   const cx = w / 2, cy = h * ROBOT_AT;
   const phi = Math.PI / 2 - pose.theta; // turns the robot's heading to straight up
   const cos = Math.cos(phi), sin = Math.sin(phi);
@@ -62,7 +63,7 @@ export function DriveMap({ ctx, r }: { ctx: PanelContext; r: RobotModel }) {
   const floorAt = bg && size ? { x: bg.origin[0], y: bg.origin[1], W: size[0] * bg.scale, H: size[1] * bg.scale } : null;
   const live = !ctx.disc;
   // A nearby robot's name stays upright and whole inside the frame, clear of the LIVE chip; else it's left out.
-  const chip = { w: 8 + (`${live ? "Live · " : ""}Following ${r.name}`.length * 7.2) + 30, h: 34 };
+  const chip = { w: live ? 64 : 0, h: live ? 28 : 0 };
   const label = (name: string, x: number, y: number) => {
     const tw = name.length * 6.8, th = 12;
     let lx = x + fp * 0.75, ly = y - fp * 0.55;
@@ -123,7 +124,7 @@ export function DriveMap({ ctx, r }: { ctx: PanelContext; r: RobotModel }) {
           <Footprint kind="ok" selected w={fp} heading={-90} mode={modeOf(r)} />
         </g>
       </svg>
-      <span className="dmap__chip">{live && <span className="dmap__live" aria-hidden="true" />}{live ? "Live · " : ""}Following {r.name}</span>
+      {live && <span className="dmap__chip" data-testid="drive-map-live"><span className="dmap__live" aria-hidden="true" />Live</span>}
       <span className="dmap__scale"><span className="dmap__bar" style={{ width: Math.round(s) }} />1 m</span>
     </div>
   );
