@@ -89,7 +89,9 @@ function roleNote(role?: string) {
 }
 
 function Menu({ ctx }: { ctx: PanelContext }) {
-  const { access, phone, go } = ctx;
+  const { access, phone } = ctx;
+  // From the wall display, any other page leaves it.
+  const go: PanelContext["go"] = (...a) => { if (ctx.wall) ctx.setWall(false); ctx.go(...a); };
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -128,8 +130,10 @@ function Menu({ ctx }: { ctx: PanelContext }) {
           </span>
           {access.admin && <button type="button" role="menuitem" onClick={pick(() => go("users"))}>Users and settings</button>}
           <button type="button" role="menuitem" onClick={pick(() => go("configuration"))}>Configuration</button>
-          <button type="button" role="menuitem" onClick={pick(() => { ctx.setWall(true); go("fleet"); })}>Wall display</button>
-          {access.loggedIn && <button type="button" role="menuitem" data-testid="log-out" onClick={pick(() => logout(ctx.send))}>Log out</button>}
+          {ctx.wall
+            ? <button type="button" role="menuitem" data-testid="wall-exit" onClick={pick(() => ctx.setWall(false))}>Exit wall display</button>
+            : <button type="button" role="menuitem" data-testid="wall-enter" onClick={pick(() => { ctx.setWall(true); go("fleet"); })}>Wall display</button>}
+          {access.loggedIn && <button type="button" role="menuitem" data-testid="log-out" onClick={pick(() => { ctx.setWall(false); logout(ctx.send); })}>Log out</button>}
         </div>
       )}
     </div>
@@ -188,6 +192,9 @@ export function Header({ ctx, bare, hideStrip }: { ctx: PanelContext; bare?: boo
             </div>
           )}
         </div>
+        {!bare && wall && (access.loggedIn || !access.auth) && (
+          <div className="header__right" data-testid="wall-menu"><Menu ctx={ctx} /></div>
+        )}
         {!bare && !wall && (
           <div className="header__right">
             {access.stop && robots.some((v) => v.r.control_mode === "control") && !ctx.noRobots && view !== "login" && <StopAll ctx={ctx} />}

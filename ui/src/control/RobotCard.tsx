@@ -62,7 +62,15 @@ function actionsFor(v: RobotView, ctx: PanelContext, where: "map" | "detail") {
     if (main === "details") main = null;
   }
   if (ui.send) { main = null; sec = []; line = ""; }
-  return { main, sec, line, canDrive: canDrive && !off, off };
+  // A Control ROS 2 robot that can be driven, but not right now: Drive still shows, greyed, with the reason.
+  const drivable = access.command && !disc && ros && c.can_teleop && modeOf(r) === "control" && !v.driven && !stopOnly(r) && !r.unsupported;
+  const driveWhy = !drivable || canDrive || ui.send ? ""
+    : r.stop || blocked ? "Drive isn't available while it's stopped."
+    : hasTask ? "Drive isn't available during a task. Cancel the task first."
+    : r.paused ? "Drive isn't available while it's paused."
+    : v.key === "fault" ? "Drive isn't available while it's in fault."
+    : "Drive isn't available while there's no data from it.";
+  return { main, sec, line, canDrive: canDrive && !off, off, driveWhy };
 }
 
 export function TaskPanel({ ctx, v }: { ctx: PanelContext; v: RobotView }) {
@@ -136,7 +144,7 @@ export function CauseTease({ ctx }: { ctx: PanelContext }) {
 export function RobotCard({ ctx, v, where, ref }: { ctx: PanelContext; v: RobotView; where: "map" | "detail"; ref?: Ref<HTMLElement> }) {
   const { access, disc, phone, ui, state, plugin } = ctx;
   const r = v.r;
-  const { main, sec: secondary, line, canDrive, off } = actionsFor(v, ctx, where);
+  const { main, sec: secondary, line, canDrive, off, driveWhy } = actionsFor(v, ctx, where);
   const listen = modeOf(r) === "listen";
   const drive = ui.drive && canDrive;
   const driveHere = drive && where === "detail"; // the pad is on the robot's page
@@ -255,6 +263,12 @@ export function RobotCard({ ctx, v, where, ref }: { ctx: PanelContext; v: RobotV
           {!drive && main && <button type="button" className="btn-main" disabled={off} onClick={() => act(main)}>{LABEL[main]}</button>}
           {!drive && lineInMain && !(collapsed && !main && !listen) && (
             <span className={`card__line ${notice && !quiet ? "text-1 strong" : "text-2"}`} data-testid={notice ? "notice" : "card-line"}>{shownLine}</span>
+          )}
+          {!drive && !collapsed && driveWhy && (
+            <div className="card__nodrive" data-testid="drive-unavailable">
+              <button type="button" className="btn-sec" disabled aria-describedby={`nodrive-${r.name}`}>Drive</button>
+              <span id={`nodrive-${r.name}`} className="card__nodrivewhy">{driveWhy}</span>
+            </div>
           )}
           {!drive && !collapsed && secondary.length > 0 && (
             <div className="card__sec" style={{ gridTemplateColumns: `repeat(${secondary.length},minmax(0,1fr))` }}>

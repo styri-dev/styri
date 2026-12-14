@@ -252,6 +252,8 @@ p { margin: 0; }
 .fleet__big { display: grid; grid-template-columns: repeat(var(--big-n, 3), minmax(0, 1fr)); align-items: stretch; gap: 12px; }
 @media (max-width: 1099px) { .fleet__big { grid-template-columns: minmax(0, 1fr); } }
 .fleet__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 12px; }
+/* Desktop: a steady four across, whatever the window's width. */
+@media (min-width: 1100px) { .fleet__grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .ftile { display: flex; flex-direction: column; min-width: 0; border-radius: 0; cursor: pointer; }
 .ftile--big, .ftile--grid { border: 1px solid var(--tile-bd); box-shadow: inset 3px 0 0 var(--tile-rule); background: var(--tile-bg); }
 .ftile--big:hover, .ftile--grid:hover { border-color: var(--line-strong); }
@@ -818,3 +820,12 @@ p { margin: 0; }
   .card--detail.is-driving .dmap { height: 150px; }
   .card--detail.is-driving .joy { width: 180px; }
 }
+
+/* Drive, greyed, with why it isn't available now. */
+.card__nodrive { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; }
+.card__nodrive .btn-sec { min-width: 88px; }
+.card__nodrivewhy { font-size: 13px; color: var(--text-2); }
+
+/* A page that failed to draw. */
+.pagefail { padding: 32px 24px; display: flex; flex-direction: column; gap: 8px; }
+.pagefail__title { font-size: 20px; font-weight: 600; color: var(--text-1); }

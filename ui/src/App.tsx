@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Component, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type BridgeState, bridgeUrl, type RobotModel, useBridge, useNow } from "./bridge";
 import { Banners, Header, StopAllBanner } from "./control/Header";
 import { RobotCard } from "./control/RobotCard";
@@ -117,6 +117,29 @@ function initialTheme(): ThemeMode {
 }
 
 const darkQuery = () => window.matchMedia?.("(prefers-color-scheme: dark)");
+
+/** Before the first render: the page is in the user's theme from the start, even if a page fails to draw. */
+export function applyThemeEarly(): void {
+  const m = initialTheme();
+  document.documentElement.dataset.theme = m === "device" ? (darkQuery()?.matches ? "dark" : "light") : m;
+}
+
+/** One page that fails to draw says so; the header, the tabs and every other page keep working. */
+class PageBoundary extends Component<{ children: ReactNode }, { error: string | null }> {
+  state = { error: null as string | null };
+  static getDerivedStateFromError(e: unknown) { return { error: e instanceof Error ? e.message : String(e) }; }
+  componentDidCatch(e: unknown) { console.error("Styri: this page failed to draw", e); }
+  render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <div className="pagefail" role="alert" data-testid="page-failed">
+        <p className="pagefail__title">This page couldn't be shown.</p>
+        <p className="text-2">The other tabs still work. <button type="button" className="linksm" onClick={() => this.setState({ error: null })}>Try again</button></p>
+        <p className="mono small text-3">{this.state.error}</p>
+      </div>
+    );
+  }
+}
 function useDeviceDark(): boolean {
   const [dark, setDark] = useState(() => !!darkQuery()?.matches);
   useEffect(() => {
@@ -300,7 +323,7 @@ export function App({ plugin = {} }: { plugin?: PanelPlugin }) {
       {plugin.banner?.(ctx)}
       <StopAllBanner ctx={ctx} />
       <div className="main">
-        <div className={`main__page ${disc ? "is-frozen" : ""}`}>{page}</div>
+        <div className={`main__page ${disc ? "is-frozen" : ""}`}><PageBoundary key={`${view}/${route.id ?? ""}`}>{page}</PageBoundary></div>
         {showCard && <RobotCard ref={sheetRef} ctx={ctx} v={cardRobot!} where={view === "robot" ? "detail" : "map"} />}
       </div>
       {tabsAt === "bottom" && tabBar}
