@@ -6,9 +6,9 @@ import { Spinner } from "./Header";
 import { DriveMap } from "./DriveMap";
 import { Joystick } from "./Joystick";
 import { useKeepScroll } from "./keepScroll";
-import { LISTEN_NOTE, ModeBadge, modeOf, OtherMap } from "./Mode";
+import { listenNote, ModeBadge, modeOf, OtherMap } from "./Mode";
 
-const NOTICE_MS = 8000; // a refusal says its piece, then the card's own line comes back
+export const NOTICE_MS = 8000; // a refusal says its piece, then the card's own line comes back
 const MAY_NOT_REACH = "It may not reach the robot. Use its own stop button.";
 const signed = (v: number) => (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(2);
 
@@ -30,7 +30,7 @@ function actionsFor(v: RobotView, ctx: PanelContext, where: "map" | "detail") {
   if (!access.control || disc) { /* the stop block says it all */ }
   else if (modeOf(r) === "listen") {
     // Another system gives this robot its orders: no stop, send, pause or drive here. The bridge refuses them too.
-    line = r.paused ? `Paused by the system that controls it, not from Styri. ${LISTEN_NOTE}` : LISTEN_NOTE;
+    line = listenNote(r);
   }
   else if (blocked) { /* the stop block says it all */ }
   else if (stopOnly(r)) line = "No speed feedback configured: this robot only has Operator stop.";

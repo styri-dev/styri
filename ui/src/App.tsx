@@ -2,7 +2,8 @@ import { Component, type ReactNode, useCallback, useEffect, useMemo, useRef, use
 import { type BridgeState, bridgeUrl, type RobotModel, useBridge, useNow } from "./bridge";
 import { Banners, Header, StopAllBanner } from "./control/Header";
 import { stopDriving } from "./control/driveStop";
-import { RobotCard } from "./control/RobotCard";
+import { modeOf } from "./control/Mode";
+import { NOTICE_MS, RobotCard } from "./control/RobotCard";
 import { Activity } from "./tabs/Activity";
 import { Configuration } from "./tabs/Configuration";
 import { Empty } from "./tabs/Empty";
@@ -335,7 +336,11 @@ export function App({ plugin = {} }: { plugin?: PanelPlugin }) {
   // The card shows on the map and, with control on, beside the robot page.
   const detailName = view === "robot" ? route.id : null;
   const cardRobot = robots.find((v) => v.r.name === (view === "robot" ? detailName : sel));
-  const showCard = !!cardRobot && !wall && ((view === "map" && hasMap) || (view === "robot" && access.control && phone)); // R4: off a phone the robot page draws its own
+  // A Listen robot has nothing to press, so its phone page isn't covered by a sheet that only says so: the page says
+  // it, after the task. A refusal still gets the sheet for its few seconds.
+  const noSheet = view === "robot" && !!cardRobot && modeOf(cardRobot.r) === "listen"
+    && !(state.notice?.robot === cardRobot.r.id && now - state.notice.at < NOTICE_MS);
+  const showCard = !!cardRobot && !noSheet && !wall && ((view === "map" && hasMap) || (view === "robot" && access.control && phone)); // R4: off a phone the robot page draws its own
   useEffect(() => {
     const el = sheetRef.current;
     if (!el) { setSheetH(0); return; }

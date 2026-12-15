@@ -274,7 +274,7 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
   const band = Math.round(Math.min(mh, Math.max(mh * 0.44, (mw * 960) / 1600)));
   // R16: after Fit all, with no card up, a portrait tablet shows the floor in the middle of the whole pane.
   const centred = tabletSheet && fitAll && !sheetOn;
-  const visH = drive && phone ? mh * 0.22 : phone && sheetOn ? Math.max(160, mh - (ui.sheetH || 250)) : tabletSheet && !centred ? band : mh;
+  const visH = drive && phone ? mh * 0.22 : phone && sheetOn ? Math.max(72, mh - (ui.sheetH || 250)) : tabletSheet && !centred ? band : mh;
   const sheetOpen = phone && sheetOn && ui.sheetOpen && !drive;
 
   // The fit: cover and centre on the selection, or the whole floor. Same rules as the design's.
@@ -439,9 +439,11 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
   const send = ui.send;
   const mapTools = !editing && !send && !(drive && phone) && !sheetOpen;
   const canEdit = access.admin && !!site?.editable;
+  const scaleM = [1, 2, 5, 10, 20, 50].find((m) => m * sc >= 70) ?? 100;
   const boxes: Box[] = [];
   const hit = (b: Box) => boxes.some((o) => b.x < o.x + o.w && b.x + b.w > o.x && b.y < o.y + o.h && b.y + b.h > o.y);
   if (sheetOpen) boxes.push({ x: mw - 162, y: 8, w: 162, h: 56 });
+  if (phone && sheetOn) boxes.push({ x: 0, y: visH - 36, w: 16 + scaleM * sc + 48, h: 36 }); // the scale, just over the drawer
   const off = !(phone && sheetOn) && !editing && !send ? placed.filter((v) => { const x = X(v.r.pose!.x), y = Y(v.r.pose!.y); return x < 0 || x > mw || y < 0 || y > visH; }).length : 0;
   if (off) boxes.push({ x: 0, y: 8, w: 260, h: 56 });
   if (editing) boxes.push({ x: 0, y: 0, w: mw, h: 76 }, { x: 0, y: visH - 52, w: 460, h: 52 });
@@ -512,7 +514,6 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
     });
   }
 
-  const scaleM = [1, 2, 5, 10, 20, 50].find((m) => m * sc >= 70) ?? 100;
   const emTone = refused ? (refused.text === GRAPH_CHANGED ? "warn" : "fault") : "ok";
   const justSaved = !editing && savedAt > 0 && ctx.now - savedAt < 6000;
   const em = refused && editing ? (refused.text === GRAPH_CHANGED

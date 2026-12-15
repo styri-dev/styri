@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { PanelContext, View } from "../App";
 import type { AuditRow, MappingRow, RobotModel, Snapshot } from "../bridge";
-import { ModeBadge, MODE_WORD, modeOf, RUN_BY_CONFLICT_NOTE, RUN_BY_MAX, RUN_BY_NOT_SET, runByShown, otherSystem } from "../control/Mode";
+import { listenNote, ModeBadge, MODE_WORD, modeOf, RUN_BY_CONFLICT_NOTE, RUN_BY_MAX, RUN_BY_NOT_SET, runByShown, otherSystem } from "../control/Mode";
 import { useKeepScroll } from "../control/keepScroll";
 import { RobotCard, TaskPanel } from "../control/RobotCard";
 import { Sec } from "../control/Section";
@@ -310,6 +310,7 @@ export function RobotPage({ ctx, name, back }: { ctx: PanelContext; name: string
           <>
             {statGrid}
             {(phone || !showCol) && <div className="rtask"><TaskPanel ctx={ctx} v={v} /></div>}
+            {phone && showCol && !ctx.disc && modeOf(r) === "listen" && <p className="card__line" data-testid="listen-note">{listenNote(r)}</p>}
           </>
         )}
         <div className="detail__body">

@@ -172,7 +172,7 @@ p { margin: 0; }
 .tabs--top { display: flex; gap: 4px; padding: 0 24px; border-bottom: 1px solid var(--line-strong); background: var(--bg); }
 /* Phone: the tabs share the width when they fit, and scroll sideways cleanly when they don't (the active one is
    scrolled into view). Clear of the home indicator. */
-.tabs--bottom { display: flex; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; padding-bottom: env(safe-area-inset-bottom, 0px); border-top: 1px solid var(--line-strong); background: var(--bg); position: relative; z-index: 6; }
+.tabs--bottom { display: flex; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; padding-bottom: env(safe-area-inset-bottom, 0px); border-top: 1px solid var(--line-strong); background: var(--bg); position: relative; z-index: 16; }
 .tabs--bottom::-webkit-scrollbar { display: none; }
 .tab { display: flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none; color: var(--text-3); font-family: var(--font-mono); font-weight: 500; letter-spacing: 0.04em; text-transform: uppercase; background: transparent; border: 0; }
 .tab:hover { color: var(--ink); }
@@ -359,7 +359,8 @@ p { margin: 0; }
 .card.is-stop-failed { border-left: 2px solid var(--fault); background: var(--fault-bg); }
 /* A sheet from the bottom (phones; on the map also portrait tablets): at most 56% of the screen, scrolls inside,
    slides up in 0.22 s (not with reduced motion). The map under it doesn't move. */
-.card--sheet { position: absolute; left: 0; right: 0; bottom: 0; width: auto; max-height: calc(var(--app-h, 100dvh) * 0.56); border-left: 0; border-top: 1px solid var(--line-strong); border-radius: 0; background: var(--surface); z-index: 5; box-shadow: 0 -20px 40px -24px rgba(0, 0, 0, 0.45); animation: sheet-up 0.22s ease-out; }
+/* Over everything the map draws (robot tags, the scale, Center on robot); under a send's confirm box and the phone's tabs. */
+.card--sheet { position: absolute; left: 0; right: 0; bottom: 0; width: auto; max-height: calc(var(--app-h, 100dvh) * 0.56); border-left: 0; border-top: 1px solid var(--line-strong); border-radius: 0; background: var(--surface); z-index: 15; box-shadow: 0 -20px 40px -24px rgba(0, 0, 0, 0.45); animation: sheet-up 0.22s ease-out; }
 @keyframes sheet-up { from { transform: translateY(100%); } to { transform: translateY(0); } }
 @media (prefers-reduced-motion: reduce) { .card--sheet { animation: none; } }
 .card--sheet.is-stop-failed { border-left: 0; border-top: 2px solid var(--fault); }
@@ -531,7 +532,7 @@ p { margin: 0; }
 .mapmsg { align-self: stretch; pointer-events: auto; display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: 0; background: var(--surface); cursor: default; box-shadow: var(--shadow-lift); }
 .mapmsg__title { display: flex; gap: 8px; font-weight: 600; }
 .mapmsg__body { flex: 1; min-width: 200px; font-size: 14px; }
-.confirm { position: absolute; left: 16px; right: 16px; z-index: 12; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 14px 14px 14px 18px; border: 1px solid var(--line-strong); border-left: 3px solid var(--accent); border-radius: 0; background: var(--surface); cursor: default; box-shadow: var(--shadow-lift); }
+.confirm { position: absolute; left: 16px; right: 16px; z-index: 16; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 14px 14px 14px 18px; border: 1px solid var(--line-strong); border-left: 3px solid var(--accent); border-radius: 0; background: var(--surface); cursor: default; box-shadow: var(--shadow-lift); }
 .confirm__text { flex: 1; min-width: 180px; display: flex; flex-direction: column; gap: 4px; }
 .confirm__kicker { font-family: var(--font-mono); font-size: 11px; font-weight: 500; letter-spacing: 0.06em; color: var(--accent); }
 .confirm__pick { font-size: 16px; font-weight: 500; }
@@ -803,7 +804,6 @@ p { margin: 0; }
   /* The map card (3.2 revision 4). A landscape tablet 900 px or wider keeps it on the right, 340 px, as on a desktop.
      A portrait one (or a window under 900) gets a sheet pinned to the bottom of the screen, two columns inside. */
   .app[data-view="map"] .card:not(.card--sheet) { flex-basis: 340px; width: 340px; }
-  .app[data-view="map"] .card--sheet { z-index: 15; }
   .app[data-view="map"] .card--sheet .card__in { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .app[data-view="map"] .card--sheet .card__in > * { grid-column: 2; }
   .app[data-view="map"] .card--sheet .card__in > .c-head, .app[data-view="map"] .card--sheet .card__in > .c-reason,
