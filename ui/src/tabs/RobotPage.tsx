@@ -1,7 +1,8 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { PanelContext, View } from "../App";
 import type { AuditRow, MappingRow, RobotModel, Snapshot } from "../bridge";
 import { ModeBadge, MODE_WORD, modeOf, RUN_BY_CONFLICT_NOTE, RUN_BY_MAX, RUN_BY_NOT_SET, runByShown, otherSystem } from "../control/Mode";
+import { useKeepScroll } from "../control/keepScroll";
 import { RobotCard, TaskPanel } from "../control/RobotCard";
 import { Sec } from "../control/Section";
 import { auditView, PROTOCOL, type RobotView } from "../view";
@@ -225,13 +226,11 @@ function ModePanel({ ctx, r }: { ctx: PanelContext; r: RobotModel }) {
   );
 }
 
-/** Columns for the stat cards: up to `max` across, and never one card alone on a row when another count avoids it
- *  (4 cards on a tablet: 2 + 2, not 3 + 1; 5 on a desktop: 3 + 2). If one is still alone (an odd count on a phone),
- *  it spans the row. */
-export function statCols(n: number, max: number): number {
-  if (n <= max) return Math.max(n, 1);
-  for (let c = max; c >= 2; c--) if (n % c !== 1) return c;
-  return max;
+/** R11: the stat cards' rows, at most `max` across, as even as they go: never one card alone on a row.
+ *  3 across: 4 → 2 + 2, 5 → 3 + 2, 7 → 3 + 2 + 2, 11 → 3 + 3 + 3 + 2. 4 across: 5 → 3 + 2, 11 → 4 + 4 + 3. */
+export function statRows(n: number, max: number): number[] {
+  const rows = Math.max(1, Math.ceil(n / max));
+  return Array.from({ length: rows }, (_, i) => Math.floor(n / rows) + (i < n % rows ? 1 : 0));
 }
 
 export function RobotPage({ ctx, name, back }: { ctx: PanelContext; name: string; back: View }) {
@@ -249,6 +248,8 @@ export function RobotPage({ ctx, name, back }: { ctx: PanelContext; name: string
     const t = setInterval(ask, AUDIT_EVERY_MS);
     return () => clearInterval(t);
   }, [loggedIn, id, send]);
+  const page = useRef<HTMLDivElement>(null);
+  useKeepScroll(page, `${name} ${!!v}`);
   if (!v) return <p className="waiting">Waiting for {name}…</p>;
   const r = v.r;
   const snap = state.snapshots[r.index];
@@ -260,15 +261,17 @@ export function RobotPage({ ctx, name, back }: { ctx: PanelContext; name: string
   const dock = cardHere && ui.drive && width < 1300;
   const side = cardHere && width >= 1100 && !dock;
   const stats = vitals(v, snap);
-  const cols = cardHere ? 3 : statCols(stats.length, phone ? 2 : width >= 1100 ? 4 : 3);
+  // Four across where the stats have the page's width; three in the control card and on a phone.
+  const rows = statRows(stats.length, cardHere || phone ? 3 : 4);
+  const spans = rows.flatMap((k) => Array<number>(k).fill(12 / k));
   const reason = v.key !== "ok" || r.off_graph != null ? (v.reason || r.reason) : "";
   const backTo = back === "map" ? "Map" : "Fleet";
   const maker = [r.vendor, r.model].filter(Boolean).join(" ");
   const statGrid: ReactNode = (
-    <div className="vitals" style={{ gridTemplateColumns: `repeat(${cols},minmax(0,1fr))` }}>
+    <div className="vitals" data-testid="vitals" data-rows={rows.join("+")}>
       {stats.map((t, i) => (
         <div key={t.label} className={`vital ${t.warn ? "is-warn" : ""}`} data-label={t.label} title={t.source ?? undefined}
-          style={i === stats.length - 1 && stats.length % cols === 1 && cols > 1 && !cardHere ? { gridColumn: "1 / -1" } : undefined}>
+          style={{ gridColumn: `span ${spans[i]}` }}>
           <span className="vital__label">{t.warn && "▲ "}{t.label}</span>
           <span className={`vital__value ${v.dim ? "is-dim" : ""}`}>{t.value}<span className="unit"> {t.unit}</span></span>
           {t.bar != null && <div className="meter meter--thin"><div style={{ width: `${t.bar}%`, background: v.batteryLow ? "var(--warn)" : "var(--text-2)" }} /></div>}
@@ -278,7 +281,7 @@ export function RobotPage({ ctx, name, back }: { ctx: PanelContext; name: string
   );
   const card = cardHere ? <RobotCard ctx={ctx} v={v} where="detail" stats={statGrid} /> : null;
   return (
-    <div className="detail" style={phone && showCol ? { paddingBottom: ui.sheetH + 16 } : undefined} data-testid="robot-page">
+    <div className="detail" ref={page} style={phone && showCol ? { paddingBottom: ui.sheetH + 16 } : undefined} data-testid="robot-page">
       <div className={`detail__in ${side ? "detail__in--side" : ""} ${side && ui.drive ? "is-driving" : ""}`}>
         <div className={`detail__verdict tile-v-${v.key} ${v.unconfirmed ? "is-stop-failed" : ""}`} data-testid="verdict" data-health={v.health} aria-live="polite">
         <div className="detail__top">

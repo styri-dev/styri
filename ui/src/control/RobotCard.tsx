@@ -1,10 +1,11 @@
-import { type ReactNode, type Ref, useRef } from "react";
+import { type ReactNode, type Ref, useCallback, useRef } from "react";
 import type { PanelContext } from "../App";
 import { clock } from "../format";
 import { auditView, destOf, HARDWARE_STOP, progressOf, PROTOCOL, type RobotView, stopOnly, verbOf } from "../view";
 import { Spinner } from "./Header";
 import { DriveMap } from "./DriveMap";
 import { Joystick } from "./Joystick";
+import { useKeepScroll } from "./keepScroll";
 import { LISTEN_NOTE, ModeBadge, modeOf, OtherMap } from "./Mode";
 
 const NOTICE_MS = 8000; // a refusal says its piece, then the card's own line comes back
@@ -185,6 +186,13 @@ export function RobotCard({ ctx, v, where, ref, stats }: { ctx: PanelContext; v:
     : v.unconfirmed ? "Tap to retry" : st === "cant_confirm" ? "Stop sent · can't confirm: no speed feedback configured" : "";
   const stopTone = st === "stopped" ? "text-1" : v.unconfirmed ? "fault" : "text-2";
   const swipe = useRef<number | null>(null);
+  const box = useRef<HTMLElement | null>(null);
+  const setBox = useCallback((el: HTMLElement | null) => {
+    box.current = el;
+    if (typeof ref === "function") ref(el);
+    else if (ref) ref.current = el;
+  }, [ref]);
+  useKeepScroll(box, `${r.id} ${collapsed} ${driveHere}`);
   const showReason = where === "map" && !collapsed && !driveHere && (v.key !== "ok" || r.off_graph != null) && !!v.reason;
   const showTask = where === "map" && !collapsed && !drive && !(v.unconfirmed && !r.task.route.length && v.t1 === "Operator stop");
   const showVitals = where === "map" && !collapsed && !drive;
@@ -201,7 +209,7 @@ export function RobotCard({ ctx, v, where, ref, stats }: { ctx: PanelContext; v:
   const cardClass = `card card--${where} ${sheet ? "card--sheet" : ""} ${v.unconfirmed ? "is-stop-failed" : ""} ${driveHere ? "is-driving" : ""} ${driveHere && phone ? "card--drive" : ""}`;
   const real = r.velocity;
   return (
-    <aside ref={ref} className={cardClass} data-testid="control-drawer" aria-label={`Control ${r.name}`} data-collapsed={collapsed}>
+    <aside ref={setBox} className={cardClass} data-testid="control-drawer" aria-label={`Control ${r.name}`} data-collapsed={collapsed}>
       <div className={`card__in ${disc ? "is-frozen" : ""}`}>
         {phone && where === "map" && !drive && (
           <button type="button" className="card__grab" aria-label={collapsed ? "Show task and vitals" : "Show less"}
@@ -212,6 +220,22 @@ export function RobotCard({ ctx, v, where, ref, stats }: { ctx: PanelContext; v:
               swipe.current = null;
               if (Math.abs(moved) > 24) { e.preventDefault(); ui.setSheetOpen(moved < 0); }
             }}><span /></button>
+        )}
+        {phone && driveHere && (
+          <div className="drivebar" data-testid="drive-bar"
+            onPointerDown={(e) => {
+              swipe.current = e.clientY;
+              // Keep the swipe when the finger leaves the bar; a tap on Done stays the button's.
+              if (!(e.target as Element).closest("button")) e.currentTarget.setPointerCapture(e.pointerId);
+            }}
+            onPointerUp={(e) => {
+              const moved = swipe.current == null ? 0 : e.clientY - swipe.current;
+              swipe.current = null;
+              if (moved > 24) ui.doneDriving(); // down, as the map's drawer closes
+            }}>
+            <span className="drivebar__grab" aria-hidden="true" />
+            <button type="button" className="drivebar__done" data-testid="drive-done" onClick={() => ui.doneDriving()}>Done</button>
+          </div>
         )}
         {!phone && sheet && <span className="card__grab card__grab--static" aria-hidden="true"><span /></span>}
         {where === "map" && (
@@ -266,7 +290,7 @@ export function RobotCard({ ctx, v, where, ref, stats }: { ctx: PanelContext; v:
           {driveHere && (
             <>
               <Joystick robot={r} send={ctx.send} phone={phone} map={r.pose && !r.other_map && ctx.hasMap ? <DriveMap ctx={ctx} r={r} /> : undefined} />
-              <button type="button" className="btn-done" onClick={() => ui.setDrive(false)}>Done driving</button>
+              {!phone && <button type="button" className="btn-done" data-testid="drive-done" onClick={() => ui.doneDriving()}>Done driving</button>}
             </>
           )}
           {!drive && main && <button type="button" className="btn-main" disabled={off} onClick={() => act(main)}>{LABEL[main]}</button>}

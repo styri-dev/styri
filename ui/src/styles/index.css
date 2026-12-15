@@ -34,6 +34,7 @@ body {
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
+  overscroll-behavior: none;
 }
 button, input, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
@@ -82,7 +83,12 @@ p { margin: 0; }
 @media (prefers-reduced-motion: reduce) { .sx-pulse { animation: none; opacity: 0; } .pulse, .spinner { animation: none; } }
 
 /* the shell */
-.app { position: relative; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px); box-sizing: border-box; }
+/* B12–B15: pinned to the window's edges, not sized in viewport units. In Safari 100dvh can run on under the browser's
+   bottom bar (nothing here scrolls the page itself, so it never settles), which put the nav, and the last lines of
+   every scrolled panel, out of sight. --app-h (App.tsx) is the height that's really visible, set only when it's less.
+   The tab bar clears the home indicator itself; with no tab bar, the app does. */
+.app { position: fixed; inset: 0; max-height: var(--app-h, none); display: flex; flex-direction: column; overflow: hidden; padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); box-sizing: border-box; }
+.app:has(> .tabs--bottom) { padding-bottom: 0; }
 .main { flex: 1; min-height: 0; display: flex; position: relative; }
 .main__page { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; }
 .is-frozen { opacity: 0.45; }
@@ -141,7 +147,6 @@ p { margin: 0; }
 .btn-x { width: 40px; height: 40px; flex-shrink: 0; border: 1px solid var(--line); border-radius: 0; background: var(--surface); color: var(--text-2); font-size: 20px; line-height: 1; }
 .btn-back { min-height: 40px; padding: 0 12px; border: 1px solid var(--line); border-radius: 0; background: var(--surface); color: var(--ink); font-family: var(--font-mono); font-size: 12px; font-weight: 500; letter-spacing: 0.04em; text-transform: uppercase; }
 .btn-row { min-height: 40px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 0; background: var(--surface); color: var(--ink); font-size: 14px; font-weight: 500; white-space: nowrap; }
-.btn-row--remove { border-color: var(--line); }
 .btn-warn { min-height: 44px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: 0; background: var(--surface); color: var(--ink); font-weight: 600; white-space: nowrap; }
 .btn-send { min-height: 52px; min-width: 120px; padding: 0 22px; border: 1px solid var(--ink); border-radius: 0; background: var(--ink); color: var(--on-ink); font-weight: 600; font-size: 17px; }
 
@@ -330,22 +335,23 @@ p { margin: 0; }
 .caprow a { font-weight: 500; }
 
 /* wall display */
-/* Wall display: up to four across (a TV or a laptop), each tile's type sized to the tile, so nothing is cut off.
-   Sizes are the smaller of the design size and a share of the tile's width (cqi) and height (cqb). */
-.wall { flex: 1; min-height: 0; padding: 24px; display: grid; grid-template-columns: repeat(var(--wall-n, 4), minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); gap: 16px; }
-@media (max-width: 1099px) { .wall { grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); } }
-.walltile { container-type: size; display: flex; flex-direction: column; gap: min(16px, 3cqb); min-height: 0; min-width: 0; padding: min(28px, 7cqi) min(32px, 8cqi); border: 1px solid var(--tile-bd); box-shadow: inset 4px 0 0 var(--tile-rule); border-radius: 0; background: var(--tile-bg); overflow: hidden; }
+/* Wall display (B17): up to four across on a TV or a laptop, two on a portrait tablet. A card is as tall as what's in
+   it, and a row as tall as its tallest card; type is sized from the card's width (cqi) and the height a row may take
+   (--row-h), with a floor it stays readable at. So nothing is cut off, and past that the wall scrolls. */
+.wall { --row-h: calc((var(--app-h, 100dvh) - 142px) / var(--wall-rows, 1) - 16px); flex: 1; min-height: 0; overflow-y: auto; padding: 24px; display: grid; grid-template-columns: repeat(var(--wall-n, 4), minmax(0, 1fr)); grid-auto-rows: auto; align-content: start; gap: 16px; }
+.walltile { container-type: inline-size; min-width: 0; border: 1px solid var(--tile-bd); box-shadow: inset 4px 0 0 var(--tile-rule); border-radius: 0; background: var(--tile-bg); }
+.walltile__in { height: 100%; display: flex; flex-direction: column; gap: clamp(8px, calc(var(--row-h) * 0.035), 20px); padding: clamp(14px, min(7cqi, calc(var(--row-h) * 0.05)), 28px) min(32px, 8cqi); }
 .walltile__head { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-width: 0; }
-.walltile__id { display: flex; align-items: center; gap: 12px; min-width: 0; font-family: var(--font-mono); font-size: min(34px, 10cqi, 7cqb); font-weight: 500; }
-.walltile__paused { font-size: min(18px, 5.5cqi); font-weight: 500; color: var(--text-2); white-space: nowrap; }
-.walltile__fresh { font-size: min(16px, 5cqi); color: var(--text-3); }
-.walltile__verdict { display: flex; align-items: center; gap: 0.2em; font-weight: var(--display-weight); font-stretch: var(--display-stretch); font-size: calc(min(80px, 18cqi, 13cqb) * var(--fit, 1)); line-height: 0.95; letter-spacing: -0.04em; white-space: nowrap; }
+.walltile__id { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; min-width: 0; font-family: var(--font-mono); font-size: clamp(18px, min(10cqi, calc(var(--row-h) * 0.07)), 34px); font-weight: 500; line-height: 1.2; }
+.walltile__paused { font-size: clamp(12px, 5.5cqi, 18px); font-weight: 500; color: var(--text-2); white-space: nowrap; }
+.walltile__fresh { font-size: clamp(12px, 5cqi, 16px); color: var(--text-3); }
+.walltile__verdict { display: flex; align-items: center; gap: 0.2em; font-weight: var(--display-weight); font-stretch: var(--display-stretch); font-size: calc(clamp(30px, min(15.5cqi, calc(var(--row-h) * 0.15)), 80px) * var(--fit, 1)); line-height: 1; letter-spacing: -0.04em; white-space: nowrap; }
 .walltile__verdict .mono { font-size: 0.6em; font-weight: 500; }
-.walltile__reason { font-size: min(24px, 6.5cqi, 4.5cqb); text-wrap: pretty; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; }
-.walltile__bat { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; padding-top: min(16px, 3cqb); border-top: 1px solid var(--line-soft); }
+.walltile__reason { font-size: clamp(15px, min(6.5cqi, calc(var(--row-h) * 0.05)), 24px); line-height: 1.35; text-wrap: pretty; }
+.walltile__bat { margin-top: auto; display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; padding-top: clamp(8px, calc(var(--row-h) * 0.03), 16px); border-top: 1px solid var(--line-soft); }
 .walltile__bat .microlabel { flex-basis: 100%; }
-.walltile__num { font-size: min(128px, 30cqi, 22cqb); font-weight: 500; line-height: 0.9; letter-spacing: -0.05em; }
-.walltile__pct { font-size: min(32px, 8cqi); color: var(--text-3); }
+.walltile__num { font-size: clamp(40px, min(30cqi, calc(var(--row-h) * 0.22)), 128px); font-weight: 500; line-height: 1; letter-spacing: -0.05em; }
+.walltile__pct { font-size: clamp(14px, 8cqi, 32px); color: var(--text-3); }
 
 /* the robot card: on the map, on the right; beside a robot's page, its control column */
 .card { flex: 0 0 376px; width: 376px; min-width: 0; overflow-y: auto; overflow-x: hidden; border-left: 1px solid var(--line); background: var(--surface); }
@@ -353,11 +359,19 @@ p { margin: 0; }
 .card.is-stop-failed { border-left: 2px solid var(--fault); background: var(--fault-bg); }
 /* A sheet from the bottom (phones; on the map also portrait tablets): at most 56% of the screen, scrolls inside,
    slides up in 0.22 s (not with reduced motion). The map under it doesn't move. */
-.card--sheet { position: absolute; left: 0; right: 0; bottom: 0; width: auto; max-height: 56vh; border-left: 0; border-top: 1px solid var(--line-strong); border-radius: 0; background: var(--surface); z-index: 5; box-shadow: 0 -20px 40px -24px rgba(0, 0, 0, 0.45); animation: sheet-up 0.22s ease-out; }
+.card--sheet { position: absolute; left: 0; right: 0; bottom: 0; width: auto; max-height: calc(var(--app-h, 100dvh) * 0.56); border-left: 0; border-top: 1px solid var(--line-strong); border-radius: 0; background: var(--surface); z-index: 5; box-shadow: 0 -20px 40px -24px rgba(0, 0, 0, 0.45); animation: sheet-up 0.22s ease-out; }
 @keyframes sheet-up { from { transform: translateY(100%); } to { transform: translateY(0); } }
 @media (prefers-reduced-motion: reduce) { .card--sheet { animation: none; } }
 .card--sheet.is-stop-failed { border-left: 0; border-top: 2px solid var(--fault); }
-.card--drive { top: 0; max-height: none; animation: none; }
+.card--drive { top: 0; max-height: none; animation: none; border-top: 0; display: flex; flex-direction: column; }
+/* R15: driving on a phone. A slim bar (the drawer's handle, and Done), then the stop, the map, the pad, the figures
+   and the speed in one view: the map takes what's left, so it all fits with Safari's bars showing too. */
+.drivebar { position: relative; display: flex; align-items: center; justify-content: flex-end; height: 40px; border-bottom: 1px solid var(--line-soft); touch-action: none; }
+.drivebar__grab { position: absolute; left: 50%; top: 50%; width: 44px; height: 4px; border-radius: 2px; transform: translate(-50%, -50%); background: var(--line-strong); }
+.drivebar__done { height: 40px; min-width: 64px; margin-right: -12px; padding: 0 12px; border: 0; background: transparent; color: var(--accent); font-size: 16px; font-weight: 600; text-align: right; }
+.card--drive .card__in, .card--drive .c-main, .card--drive .drive, .card--drive .drive__center { flex: 1 0 auto; }
+.card--drive .c-main { padding-bottom: 12px; }
+.card--drive .drive__center { justify-content: flex-end; }
 .card__in { display: flex; flex-direction: column; gap: 0; padding: 0; }
 .card__in > * { padding-left: 20px; padding-right: 20px; }
 .card--detail .card__in > * { padding-left: 24px; padding-right: 24px; }
@@ -490,7 +504,7 @@ p { margin: 0; }
 .maptools button.is-on { background: var(--ink); color: var(--on-ink); }
 .maptools__sq { width: 40px; padding: 0 !important; font-size: 16px !important; }
 /* The key (3.2): one list, a mark and two lines a row; the last row goes to Fleet. */
-.mapkey { width: 340px; max-width: calc(100vw - 32px); max-height: calc(100vh - 220px); overflow-y: auto; padding: 4px 18px 14px; border: 1px solid var(--line-strong); border-radius: 0; background: var(--surface); box-shadow: var(--shadow-lift); }
+.mapkey { width: 340px; max-width: calc(100vw - 32px); max-height: calc(var(--app-h, 100dvh) - 220px); overflow-y: auto; padding: 4px 18px 14px; border: 1px solid var(--line-strong); border-radius: 0; background: var(--surface); box-shadow: var(--shadow-lift); }
 .mapkey__head { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; }
 .mapkey__item { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line-soft); }
 .mapkey__mark { position: relative; display: flex; justify-content: center; align-items: center; height: 30px; }
@@ -557,7 +571,7 @@ p { margin: 0; }
 .verdict__reason { flex: 1 1 100%; min-width: 200px; padding: 12px 16px; font-size: 16px; font-weight: 500; text-wrap: pretty; background: var(--surface); border: 1px solid var(--line); box-shadow: inset 3px 0 0 var(--tile-rule); }
 .tile-v-fault .verdict__reason, .is-stop-failed .verdict__reason { background: var(--fault-bg); color: var(--fault-ink); }
 .tile-v-warn .verdict__reason { background: var(--warn-bg); color: var(--warn-ink); }
-.vitals { display: grid; gap: 8px; }
+.vitals { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 8px; } /* each card spans its share (statRows) */
 .vital { display: flex; flex-direction: column; justify-content: space-between; gap: 8px; min-height: 92px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 0; background: var(--surface); min-width: 0; }
 .vital__label { font-family: var(--font-mono); font-size: 11px; font-weight: 500; letter-spacing: 0.06em; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vital__value { font-family: var(--font-mono); font-size: 24px; font-weight: 500; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -657,12 +671,20 @@ p { margin: 0; }
 .urow.is-asking { background: var(--surface-2); }
 .urow__grid { display: grid; grid-template-columns: minmax(0, 1fr) 170px 150px 250px; gap: 8px 12px; align-items: center; padding: 12px 18px; }
 .urow__grid--head { font-family: var(--font-mono); font-size: 11px; font-weight: 500; letter-spacing: 0.06em; color: var(--text-3); }
-.urow__grid--phone { grid-template-columns: minmax(0, 1fr) 140px; }
-.urow__grid--phone .urow__acts { grid-column: 1 / -1; }
+/* R14: on a phone, a stacked card: name and last active; the role; the two buttons in halves. */
+.urow__grid--phone { grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 14px; }
+.urow__grid--phone .urow__name { flex-direction: row; align-items: baseline; justify-content: space-between; gap: 12px; }
+.urow__grid--phone .urow__name .mono { overflow-wrap: anywhere; }
+.urow__grid--phone .urow__name .small { white-space: nowrap; }
+.urow__grid--phone .role { width: 100%; }
+.urow__grid--phone .urow__acts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.urow__grid--phone .btn-row { min-height: 44px; }
 .urow__name { display: flex; flex-direction: column; min-width: 0; }
 .urow__name .mono { font-size: 15px; font-weight: 500; }
 .urow__acts { display: flex; gap: 6px; justify-content: flex-end; }
-.role { height: 40px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 0; background: var(--surface); color: var(--ink); font-size: 15px; font-weight: 500; cursor: pointer; }
+/* B18: our own chevron, 12 px in as the other dropdowns' is: Safari sets its own against the edge. */
+.role { appearance: none; -webkit-appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--text-2) 50%), linear-gradient(135deg, var(--text-2) 50%, transparent 50%) !important; background-position: right 17px center, right 12px center !important; background-size: 5px 5px !important; background-repeat: no-repeat !important; }
+.role { height: 40px; padding: 0 32px 0 12px; border: 1px solid var(--line-strong); border-radius: 0; background: var(--surface); color: var(--ink); font-size: 15px; font-weight: 500; cursor: pointer; }
 .ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 18px 12px; padding: 14px 16px; border: 1px solid var(--line-strong); border-left: 3px solid var(--accent); border-radius: 0; background: var(--surface); }
 .ask__text { flex: 1; min-width: 200px; display: flex; flex-direction: column; gap: 4px; }
 .ask__title { font-size: 16px; font-weight: 600; }
@@ -781,7 +803,7 @@ p { margin: 0; }
   /* The map card (3.2 revision 4). A landscape tablet 900 px or wider keeps it on the right, 340 px, as on a desktop.
      A portrait one (or a window under 900) gets a sheet pinned to the bottom of the screen, two columns inside. */
   .app[data-view="map"] .card:not(.card--sheet) { flex-basis: 340px; width: 340px; }
-  .app[data-view="map"] .card--sheet { position: fixed; z-index: 15; }
+  .app[data-view="map"] .card--sheet { z-index: 15; }
   .app[data-view="map"] .card--sheet .card__in { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .app[data-view="map"] .card--sheet .card__in > * { grid-column: 2; }
   .app[data-view="map"] .card--sheet .card__in > .c-head, .app[data-view="map"] .card--sheet .card__in > .c-reason,
@@ -801,9 +823,19 @@ p { margin: 0; }
   .locked__preview { display: none; }
   .locked__card { position: static; transform: none; width: auto; }
   /* Driving on a phone: stop, pad and Done driving on one screen. */
-  .card--detail.is-driving .c-main { padding-top: 16px; }
-  .card--detail.is-driving .dmap { height: 190px; }
-  .card--detail.is-driving .drive { gap: 10px; }
+  .card--detail.is-driving .c-main { padding-top: 10px; gap: 8px; }
+  .card--detail.is-driving .opstop { height: 56px; }
+  .card--detail.is-driving .stopblock { gap: 4px; }
+  .card--detail.is-driving .stopblock__note { font-size: 12px; }
+  .card--detail.is-driving .dmap { flex: 1 1 88px; height: auto; min-height: 88px; }
+  .card--detail.is-driving .joy { width: clamp(150px, calc(var(--app-h, 100dvh) * 0.27), 230px); }
+  .card--detail.is-driving .drive { gap: 8px; }
+  .card--detail.is-driving .drive__num { gap: 2px; }
+  .card--detail.is-driving .drive__speed > .microlabel { display: none; }
+  .card--detail.is-driving .drive__speed .segment { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }
+  .card--detail.is-driving .drive__speed .segment button { min-height: 40px; padding: 0 6px; white-space: nowrap; }
+  .detail .vital { min-height: 76px; padding: 12px; }
+  .detail .vital__value { font-size: 20px; }
   .card--detail.is-driving .drive__speed > .mono, .card--detail.is-driving .drive__num .meter, .card--detail.is-driving .drive__num > .mono:not(.drive__of) { display: none; }
   .card--detail.is-driving .drive__value { font-size: 18px; }
   .mapcluster { right: 10px; top: 10px; }
@@ -822,6 +854,16 @@ p { margin: 0; }
 @media (min-width: 1100px) and (max-height: 999px) {
   .detail__side .card--detail.is-driving .dmap { height: 150px; }
   .detail__side .card--detail.is-driving .joy { width: 180px; }
+}
+
+/* The smallest phones, with Safari's bars showing: still one view. */
+@media (max-width: 639px) and (max-height: 620px) {
+  .card--detail.is-driving .opstop { height: 48px; }
+  .card--detail.is-driving .c-main, .card--detail.is-driving .drive { gap: 6px; }
+  .card--detail.is-driving .dmap { flex-basis: 64px; min-height: 64px; }
+  .card--detail.is-driving .joy { width: 132px; }
+  .card--detail.is-driving .drive__value { font-size: 16px; }
+  .card--drive .c-main { padding-bottom: 8px; }
 }
 
 /* Drive, greyed, with why it isn't available now. */
@@ -859,7 +901,7 @@ p { margin: 0; }
 .tsearch__icon { position: absolute; left: 12px; color: var(--text-3); font-size: 15px; pointer-events: none; }
 .tsearch__input { width: 100%; min-height: 40px; height: 40px; padding-left: 32px; font-size: 14px; }
 .fsheet__overlay { position: fixed; inset: 0; z-index: 40; display: flex; align-items: flex-end; background: rgba(0, 0, 0, 0.4); }
-.fsheet { width: 100%; max-height: 88dvh; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; padding: 10px 16px calc(16px + env(safe-area-inset-bottom, 0px)); background: var(--surface); border-top: 1px solid var(--line-strong); }
+.fsheet { width: 100%; max-height: calc(var(--app-h, 100dvh) * 0.88); overflow-y: auto; display: flex; flex-direction: column; gap: 16px; padding: 10px 16px calc(16px + env(safe-area-inset-bottom, 0px)); background: var(--surface); border-top: 1px solid var(--line-strong); }
 .fsheet__grab { align-self: center; width: 44px; height: 4px; background: var(--ink); }
 .fsheet__head { display: flex; justify-content: space-between; align-items: baseline; }
 .fsheet__title { font-size: 18px; font-weight: 600; }

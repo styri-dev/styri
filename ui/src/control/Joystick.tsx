@@ -1,6 +1,7 @@
-import { type ReactNode, useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import type { PanelContext } from "../App";
 import type { RobotModel } from "../bridge";
+import { registerDrive } from "./driveStop";
 
 const SEND_EVERY_MS = 66; // 15 Hz, inside the bridge's 300 ms watchdog gap
 const RELEASED_MS = 1400;
@@ -33,8 +34,10 @@ export function Joystick({ robot, send, phone, map }: { robot: RobotModel; send:
   const [held, setHeld] = useState<[number, number] | null>(null); // -1..1 forward, left
   const [released, setReleased] = useState(false);
   const [speed, setSpeed] = useState(SPEEDS[0][1]);
-  const heldRef = useRef(held);
-  heldRef.current = held;
+  // The truth about the stick, set at once: after a release no timer can send one more TELEOP, whatever React has
+  // still to draw. `hold` is the only thing that changes either.
+  const heldRef = useRef<[number, number] | null>(null);
+  const hold = useCallback((v: [number, number] | null) => { heldRef.current = v; setHeld(v); }, []);
   const keys = useRef(new Set<string>());
   const pad = useRef<HTMLDivElement>(null);
   const after = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -42,14 +45,15 @@ export function Joystick({ robot, send, phone, map }: { robot: RobotModel; send:
   const maxLinear = robot.limits.max_linear * speed, maxAngular = robot.limits.max_angular * Math.max(0.5, speed);
 
   const release = useCallback(() => {
-    if (heldRef.current) {
+    const was = heldRef.current;
+    hold(null);
+    if (was) {
       send({ action: "TELEOP_RELEASE", robot: id });
       setReleased(true);
       clearTimeout(after.current);
       after.current = setTimeout(() => setReleased(false), RELEASED_MS);
     }
-    setHeld(null);
-  }, [id, send]);
+  }, [hold, id, send]);
 
   // While held, stream; the first command goes out at once.
   const active = held !== null;
@@ -65,15 +69,20 @@ export function Joystick({ robot, send, phone, map }: { robot: RobotModel; send:
   }, [active, id, maxAngular, maxLinear, send]);
 
   // Anything that takes the page away lets go.
-  useEffect(() => {
+  // A layout effect: taken off the screen, it lets go in the same step, before the next page is painted.
+  useLayoutEffect(() => {
     const letGo = () => { keys.current.clear(); release(); };
+    const unregister = registerDrive(letGo);
     const onVisible = () => document.hidden && letGo();
     window.addEventListener("blur", letGo);
+    window.addEventListener("pagehide", letGo);
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       window.removeEventListener("blur", letGo);
+      window.removeEventListener("pagehide", letGo);
       document.removeEventListener("visibilitychange", onVisible);
       letGo();
+      unregister();
     };
   }, [release]);
 
@@ -82,9 +91,9 @@ export function Joystick({ robot, send, phone, map }: { robot: RobotModel; send:
     keys.current.forEach((k) => { f += KEYS[k][0]; l += KEYS[k][1]; });
     if (keys.current.size) {
       setReleased(false);
-      setHeld([Math.max(-1, Math.min(1, f)), Math.max(-1, Math.min(1, l))]);
+      hold([Math.max(-1, Math.min(1, f)), Math.max(-1, Math.min(1, l))]);
     } else release();
-  }, [release]);
+  }, [hold, release]);
 
   useEffect(() => {
     const typing = (e: KeyboardEvent) => e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement;
@@ -108,7 +117,7 @@ export function Joystick({ robot, send, phone, map }: { robot: RobotModel; send:
     const y = ((e.clientY - box.top) / box.height) * 2 - 1;
     const len = Math.max(1, Math.hypot(x, y));
     setReleased(false);
-    setHeld([-y / len, -x / len]);
+    hold([-y / len, -x / len]);
   };
 
   const lin = (held?.[0] ?? 0) * maxLinear, ang = (held?.[1] ?? 0) * maxAngular;

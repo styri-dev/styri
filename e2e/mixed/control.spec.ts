@@ -84,7 +84,9 @@ test("holding the joystick drives, letting go stops, and it's in the command his
   await page.mouse.up();
   await expect(page.getByTestId("joy-hint")).toHaveText("Released — stopping");
   await page.getByRole("button", { name: "Done driving" }).click();
-  await expect(page).toHaveURL(/#robot\/amr-01$/); // Drive opens the robot's page, with its history
+  await expect(page).toHaveURL(/#map$/); // R15: Drive was opened on the map, so Done goes back there, the robot still selected
+  await expect(page.getByTestId("control-drawer")).toContainText("amr-01");
+  await page.goto("/#robot/amr-01"); // its page has its history
   await expect(page.getByTestId("audit")).toContainText("Drive", { timeout: 10_000 });
 });
 
@@ -454,7 +456,8 @@ for (const [width, height] of [[1440, 900], [834, 1112], [390, 844]]) {
     expect(box.y).toBeGreaterThanOrEqual(0);
     expect(box.y + box.height).toBeLessThanOrEqual(height);
     await expect(page.getByTestId("operator-stop")).toBeInViewport();
-    await expect(page.getByRole("button", { name: "Done driving" })).toBeInViewport();
+    await expect(page.getByTestId("drive-done")).toBeInViewport();
+    await expect(page.getByTestId("drive-speed")).toBeInViewport({ ratio: 1 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
     if (width >= 768) {
       // Back to the map by the crumb, still driving: the card shows the driving state and the way back to the pad.
@@ -465,10 +468,86 @@ for (const [width, height] of [[1440, 900], [834, 1112], [390, 844]]) {
       await page.getByTestId("open-drive").click();
       await expect(page).toHaveURL(/#robot\/amr-01$/);
     }
-    await page.getByRole("button", { name: "Done driving" }).click();
+    await page.getByTestId("drive-done").click();
     await expect(pad).toHaveCount(0);
+    await expect(page).toHaveURL(/#map$/);
+    await expect(page.getByTestId("control-drawer")).toContainText("amr-01");
   });
 }
+
+// R15: whatever way the operator leaves Drive, with the stick still held, the panel sends TELEOP_RELEASE (the bridge
+// turns it into zero velocity at once: bridge/tests/test_control.py) before the page changes, and no TELEOP after it.
+interface Sent { action: string; hash: string; pad: boolean }
+const WAYS_OUT: [string, { width: number; height: number }, (page: Page) => Promise<unknown>, RegExp][] = [
+  ["Done on a phone", { width: 390, height: 844 }, (p) => p.getByTestId("drive-done").click(), /#robot\/amr-01$/],
+  ["a swipe down on the phone's bar", { width: 390, height: 844 }, async (p) => {
+    const b = (await p.getByTestId("drive-bar").boundingBox())!;
+    await p.mouse.move(b.x + b.width / 2, b.y + 10);
+    await p.mouse.down();
+    await p.mouse.move(b.x + b.width / 2, b.y + 90, { steps: 4 });
+    await p.mouse.up();
+  }, /#robot\/amr-01$/],
+  ["Done on a tablet", { width: 834, height: 1112 }, (p) => p.getByTestId("drive-done").click(), /#robot\/amr-01$/],
+  ["the browser's Back (and the swipe from the edge)", { width: 390, height: 844 }, (p) => p.goBack(), /#fleet$/],
+  ["the page's own back", { width: 834, height: 1112 }, (p) => p.getByTestId("robot-back").click(), /#fleet$/],
+  ["another tab of the panel", { width: 834, height: 1112 }, (p) => p.locator('.tab[data-tab="activity"]').click(), /#activity$/],
+  ["the logo", { width: 390, height: 844 }, (p) => p.getByTestId("logo-home").click(), /#fleet$/],
+  ["the browser hiding the page", { width: 390, height: 844 }, (p) => p.evaluate(() => {
+    Object.defineProperty(document, "hidden", { value: true, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }), /#robot\/amr-01$/],
+  ["the browser leaving the page", { width: 390, height: 844 }, (p) => p.evaluate(() => { window.dispatchEvent(new Event("pagehide")); }), /#robot\/amr-01$/],
+];
+for (const [way, viewport, leave, lands] of WAYS_OUT) {
+  test(`R15: leaving Drive by ${way} sends zero velocity first`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await page.addInitScript(() => {
+      const log: Sent[] = [];
+      (window as any).sent = log;
+      const send = WebSocket.prototype.send;
+      WebSocket.prototype.send = function (data) {
+        const action = typeof data === "string" ? JSON.parse(data).action : "";
+        if (String(action).startsWith("TELEOP")) log.push({ action, hash: location.hash, pad: !!document.querySelector('[data-testid="joystick"]') });
+        send.call(this, data);
+      };
+    });
+    await page.goto("/#fleet");
+    await login(page);
+    await page.goto("/#robot/amr-01");
+    await page.getByTestId("drive-open").click();
+    await expect(page.getByTestId("joystick")).toBeVisible();
+    await page.keyboard.down("a"); // turning on the spot is always free
+    const sent = () => page.evaluate(() => (window as any).sent as Sent[]);
+    await expect.poll(async () => (await sent()).filter((m) => m.action === "TELEOP").length).toBeGreaterThan(4);
+    await leave(page);
+    await page.waitForTimeout(500); // the key is still down
+    const log = await sent();
+    const at = log.findIndex((m) => m.action === "TELEOP_RELEASE");
+    expect(at, "a release was sent").toBeGreaterThan(0);
+    expect(log[at].pad, "before the drive page went").toBe(true);
+    expect(log.slice(at).filter((m) => m.action === "TELEOP"), "nothing drives it after that").toEqual([]);
+    await expect(page).toHaveURL(lands);
+    await page.keyboard.up("a");
+  });
+}
+
+test("R15: Done goes back to where Drive was opened", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, "amr-01");
+  await login(page);
+  await page.getByTestId("sheet-grab").click();
+  await page.getByRole("button", { name: "Drive" }).click();
+  const bar = (await page.getByTestId("drive-bar").boundingBox())!;
+  expect(bar.height).toBeLessThanOrEqual(44);
+  await page.getByTestId("drive-done").click();
+  await expect(page).toHaveURL(/#map$/);
+  await expect(page.getByTestId("control-drawer")).toContainText("amr-01");
+  await page.goto("/#robot/amr-01");
+  await page.getByTestId("drive-open").click();
+  await page.getByTestId("drive-done").click();
+  await expect(page).toHaveURL(/#robot\/amr-01$/);
+  await expect(page.getByTestId("drive-open")).toBeVisible();
+});
 
 test("at 390 px the joystick is a real touch target and the page doesn't scroll sideways", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });

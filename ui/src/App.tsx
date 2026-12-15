@@ -1,6 +1,7 @@
 import { Component, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type BridgeState, bridgeUrl, type RobotModel, useBridge, useNow } from "./bridge";
 import { Banners, Header, StopAllBanner } from "./control/Header";
+import { stopDriving } from "./control/driveStop";
 import { RobotCard } from "./control/RobotCard";
 import { Activity } from "./tabs/Activity";
 import { Configuration } from "./tabs/Configuration";
@@ -44,6 +45,8 @@ export interface PanelUi {
   setSend: (s: SendPlan | null) => void;
   drive: boolean;
   setDrive: (on: boolean) => void;
+  /** Done: zero velocity, then back to where Drive was opened (the map with that robot selected, or its page). */
+  doneDriving: () => void;
   sheetOpen: boolean;
   setSheetOpen: (open: boolean) => void;
   sheetH: number;
@@ -94,6 +97,8 @@ export interface PanelContext {
   toggleTheme: () => void;
   setWall: (on: boolean) => void;
   wall: boolean;
+  /** Out of the wall display, to the page it was opened from; `home`: to Fleet. */
+  exitWall: (home?: boolean) => void;
   plugin: PanelPlugin;
 }
 
@@ -158,9 +163,29 @@ function useDeviceDark(): boolean {
 function useViewport(): [number, number] {
   const [wh, setWh] = useState<[number, number]>([window.innerWidth, window.innerHeight]);
   useEffect(() => {
-    const on = () => setWh([window.innerWidth, window.innerHeight]);
+    // Safari can give a page more height than it shows: 100dvh then runs on under its bottom bar, until a scroll this
+    // page never makes. .app is pinned to the window's edges (position: fixed), and held here to the height that's
+    // really visible. Not while typing: the keyboard takes that height, and the page shouldn't jump.
+    const vv = window.visualViewport;
+    const root = document.documentElement;
+    const measure = () => {
+      const typing = document.activeElement?.matches("input, textarea, select");
+      const seen = vv && !typing ? Math.round(vv.height * vv.scale) : window.innerHeight;
+      if (seen < window.innerHeight - 1) root.style.setProperty("--app-h", `${seen}px`);
+      else root.style.removeProperty("--app-h");
+    };
+    const on = () => { setWh([window.innerWidth, window.innerHeight]); measure(); };
+    measure();
     window.addEventListener("resize", on);
-    return () => window.removeEventListener("resize", on);
+    window.addEventListener("pageshow", on);
+    document.addEventListener("focusout", measure);
+    vv?.addEventListener("resize", measure);
+    return () => {
+      window.removeEventListener("resize", on);
+      window.removeEventListener("pageshow", on);
+      document.removeEventListener("focusout", measure);
+      vv?.removeEventListener("resize", measure);
+    };
   }, []);
   return wh;
 }
@@ -184,7 +209,10 @@ export function App({ plugin = {} }: { plugin?: PanelPlugin }) {
   const [wall, setWall] = useState(() => new URLSearchParams(location.search).has("wall"));
   const [sel, setSel] = useState<string | null>(null);
   const [plan, setPlan] = useState<SendPlan | null>(null);
-  const [drive, setDrive] = useState(false);
+  const [drive, setDriveOn] = useState(false);
+  const setDrive = useCallback((on: boolean) => { if (!on) stopDriving(); setDriveOn(on); }, []);
+  const drivenFrom = useRef<"map" | "robot">("robot"); // where Drive was opened: Done goes back there
+  const wallFrom = useRef("#fleet"); // the page the wall display was opened from
   const [sheetOpen, setSheetOpen] = useState(false);
   const [sheetH, setSheetH] = useState(0);
   const sheetRef = useRef<HTMLElement | null>(null);
@@ -194,6 +222,8 @@ export function App({ plugin = {} }: { plugin?: PanelPlugin }) {
   // Back and Forward restore), so an in-app back can be the browser's back (see back below).
   useEffect(() => {
     const on = (e: HashChangeEvent) => {
+      stopDriving();
+      if (parseRoute().view !== "fleet") setWall(false); // the wall display is Fleet's: any other page ends it
       // Only for the page this event is about: two quick changes fire their events after both have happened.
       if (e.newURL === location.href && (!history.state || !("styriPrev" in history.state))) {
         history.replaceState({ ...(history.state ?? {}), styriPrev: e.oldURL.includes("#") ? `#${e.oldURL.split("#")[1]}` : "#fleet" }, "");
@@ -201,31 +231,46 @@ export function App({ plugin = {} }: { plugin?: PanelPlugin }) {
       setRoute(parseRoute());
     };
     window.addEventListener("hashchange", on);
-    return () => window.removeEventListener("hashchange", on);
+    window.addEventListener("popstate", stopDriving); // the browser's Back, and a swipe from the edge: before the page changes
+    return () => { window.removeEventListener("hashchange", on); window.removeEventListener("popstate", stopDriving); };
   }, []);
   useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
-  useEffect(() => {
-    if (!wall) return;
-    const on = (e: KeyboardEvent) => e.key === "Escape" && setWall(false);
-    window.addEventListener("keydown", on);
-    return () => window.removeEventListener("keydown", on);
-  }, [wall]);
 
   // Leaving a page ends a drive, unless it's to the same robot's page or the map with it selected.
   const go = useCallback((view: View, id?: string, keepDrive = false) => {
+    stopDriving();
     setPlan(null);
     if (!keepDrive) setDrive(false);
     if (view === "robot" || view === "login") setFrom((f) => (route.view === "robot" || route.view === "login" ? f : route.view));
     location.hash = id ? `${view}/${encodeURIComponent(id)}` : view;
-  }, [route.view]);
+  }, [route.view, setDrive]);
   const back = useCallback((view: View, id?: string, keepDrive = false) => {
     const h = `#${id ? `${view}/${encodeURIComponent(id)}` : view}`;
     if (history.state?.styriPrev === h) {
+      stopDriving();
       setPlan(null);
       if (!keepDrive) setDrive(false);
       history.back();
     } else go(view, id, keepDrive);
+  }, [go, setDrive]);
+
+  const enterWall = useCallback(() => {
+    wallFrom.current = location.hash || "#fleet";
+    setWall(true);
+    go("fleet");
   }, [go]);
+  const exitWall = useCallback((home = false) => {
+    const [view, id] = (home ? "fleet" : wallFrom.current.replace(/^#/, "")).split("/");
+    wallFrom.current = "#fleet";
+    setWall(false);
+    if (view !== "fleet") back(view as View, id && decodeURIComponent(id));
+  }, [back]);
+  useEffect(() => {
+    if (!wall) return;
+    const on = (e: KeyboardEvent) => e.key === "Escape" && exitWall();
+    window.addEventListener("keydown", on);
+    return () => window.removeEventListener("keydown", on);
+  }, [wall, exitWall]);
 
   const access = useMemo(() => accessOf(state.control), [state.control]);
   const robots = useMemo(() => sorted(state.fleet.map((r) => robotView(r, { state, now, name: access.name }))), [state, now, access.name]);
@@ -237,8 +282,12 @@ export function App({ plugin = {} }: { plugin?: PanelPlugin }) {
     setPlan(null);
     setDrive(false);
     setSheetOpen(false);
-  }, []);
-  const ui: PanelUi = { sel, select: pick, send: plan, setSend: setPlan, drive, setDrive, sheetOpen, setSheetOpen, sheetH, sheet };
+  }, [setDrive]);
+  const doneDriving = () => {
+    setDrive(false);
+    if (drivenFrom.current === "map" && route.view === "robot" && hasMap) back("map"); // the robot is still selected
+  };
+  const ui: PanelUi = { sel, select: pick, send: plan, setSend: setPlan, drive, setDrive, doneDriving, sheetOpen, setSheetOpen, sheetH, sheet };
 
   const noRobots = !!state.hello && state.fleet.length > 0 && state.fleet.every((r) => r.last_seen == null && r.online !== true);
   const view = route.view === "users" && !access.admin ? "fleet"
@@ -264,6 +313,7 @@ export function App({ plugin = {} }: { plugin?: PanelPlugin }) {
   const disc = state.conn !== "open";
   const openRobot = (name: string, opts?: { drive?: boolean }) => {
     const drive = !!opts?.drive || (ui.drive && sel === name);
+    if (opts?.drive) drivenFrom.current = view === "map" ? "map" : "robot";
     setSel(name);
     go("robot", name, drive);
     if (drive) setDrive(true);
@@ -279,7 +329,7 @@ export function App({ plugin = {} }: { plugin?: PanelPlugin }) {
       setMode(m);
       try { localStorage.setItem(THEME_KEY, m); } catch { /* private window */ }
     },
-    toggleTheme: () => ctx.setThemeMode(theme === "dark" ? "light" : "dark"), setWall, wall, plugin,
+    toggleTheme: () => ctx.setThemeMode(theme === "dark" ? "light" : "dark"), setWall: (on) => (on ? enterWall() : exitWall()), wall, exitWall, plugin,
   };
 
   // The card shows on the map and, with control on, beside the robot page.

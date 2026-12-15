@@ -28,7 +28,7 @@ export function useFiltered(ctx: PanelContext): RobotView[] {
   return filterRobots(ctx.robots, which, q);
 }
 
-/** On Fleet (3.2, R3): Grid/List and the filter on the left, search on the right, the note under them. On a phone the
+/** On Fleet (3.2, R3, R10): the filter on the left; Grid/List, then search, on the right; the note under them. On a phone the
  *  filter is full width in equal thirds, then search with the Grid/List icons beside it, then the note. `view` is the
  *  Grid/List switch: a word segment, and on a phone an icon one. */
 export function FleetFilter({ ctx, compact, view }: { ctx: PanelContext; compact?: boolean; view?: (icons: boolean) => ReactNode }) {
@@ -72,7 +72,7 @@ export function FleetFilter({ ctx, compact, view }: { ctx: PanelContext; compact
   }
   return (
     <div className="ffilter ffilter--bar" data-testid="fleet-filter">
-      <div className="ffilter__row">{view?.(false)}{seg}<span className="ffilter__gap" />{search}</div>
+      <div className="ffilter__row">{seg}<span className="ffilter__gap" />{view?.(false)}{search}</div>
       {note}
     </div>
   );

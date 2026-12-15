@@ -272,19 +272,22 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
   const sheetOn = ui.sheet && !!sel;
   const tabletSheet = ui.sheet && !phone && !editing;
   const band = Math.round(Math.min(mh, Math.max(mh * 0.44, (mw * 960) / 1600)));
-  const visH = drive && phone ? mh * 0.22 : phone && sheetOn ? Math.max(160, mh - (ui.sheetH || 250)) : tabletSheet ? band : mh;
+  // R16: after Fit all, with no card up, a portrait tablet shows the floor in the middle of the whole pane.
+  const centred = tabletSheet && fitAll && !sheetOn;
+  const visH = drive && phone ? mh * 0.22 : phone && sheetOn ? Math.max(160, mh - (ui.sheetH || 250)) : tabletSheet && !centred ? band : mh;
   const sheetOpen = phone && sheetOn && ui.sheetOpen && !drive;
 
   // The fit: cover and centre on the selection, or the whole floor. Same rules as the design's.
   const B = frozen.current ?? boundsOf(nodes, models, bg, size);
   const bw = B.x1 - B.x0, bh = B.y1 - B.y0;
-  // The whole floor, clear of the controls at the top and the scale at the bottom. Fit all does the same after a zoom.
-  const padT = phone ? 60 : 72, padB = phone ? 12 : 40;
+  // The whole floor with the same margin on all four sides (R16), deep enough to clear the controls at the top and the
+  // scale at the bottom. Fit all does the same after a zoom.
+  const pad = 64;
   // Below 1100 px the map fills its height (no empty band): the floor covers the pane and the view centres on what matters.
   const narrow = typeof window !== "undefined" && window.innerWidth < 1100;
   const coverFit = narrow && !editing && !fitAll; // Fit all shows the whole floor again
   // Up to covering the pane, but never so far that a robot leaves it.
-  const contain = phone ? Math.min((mw - 32) / bw, (visH - 24) / bh) : Math.min((mw - 40) / bw, (visH - padT - padB) / bh);
+  const contain = phone ? Math.min((mw - 32) / bw, (visH - 24) / bh) : Math.min((mw - 2 * pad) / bw, (visH - 2 * pad) / bh);
   const posed = models.filter((r) => r.pose).map((r) => r.pose!);
   const R = posed.length ? { x0: Math.min(...posed.map((q) => q.x)) - 2, x1: Math.max(...posed.map((q) => q.x)) + 2, y0: Math.min(...posed.map((q) => q.y)) - 2, y1: Math.max(...posed.map((q) => q.y)) + 2 } : null;
   const keepAll = R ? Math.min((mw - 32) / (R.x1 - R.x0), (visH - 24) / (R.y1 - R.y0)) : contain;
@@ -297,7 +300,7 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
   const mid = (ps: { x: number; y: number }[]) => ({ x: ps.reduce((a, q) => a + q.x, 0) / ps.length, y: ps.reduce((a, q) => a + q.y, 0) / ps.length });
   const focusP = sel?.pose ?? (coverFit && phone && hot.length ? mid(hot) : coverFit && R ? { x: (R.x0 + R.x1) / 2, y: (R.y0 + R.y1) / 2 } : { x: (B.x0 + B.x1) / 2, y: (B.y0 + B.y1) / 2 });
   let ox = (mw - bw * sc) / 2 - B.x0 * sc;
-  let oy = (phone ? (visH - bh * sc) / 2 : padT + (visH - padT - padB - bh * sc) / 2) + B.y1 * sc;
+  let oy = (visH - bh * sc) / 2 + B.y1 * sc;
   // Following a robot stops at the floor's edge, unless the robot itself has gone past it.
   const F = drive || sheetOpen ? { x0: Math.min(B.x0, focusP.x), y0: Math.min(B.y0, focusP.y), x1: Math.max(B.x1, focusP.x), y1: Math.max(B.y1, focusP.y) } : B;
   if ((F.x1 - F.x0) * sc > mw - 16) ox = Math.min(16 - F.x0 * sc, Math.max(mw - 16 - F.x1 * sc, mw / 2 - focusP.x * sc));

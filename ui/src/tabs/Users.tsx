@@ -110,7 +110,7 @@ export function Users({ ctx }: { ctx: PanelContext }) {
           return (
             <div key={u.name} className={`urow ${mine ? "is-asking" : ""}`} data-user={u.name}>
               <div className={phone ? "urow__grid urow__grid--phone" : "urow__grid"}>
-                <span className="urow__name"><span className="mono">{u.name}</span>{phone && <span className="small text-3">{lastActive(u, now / 1000)}</span>}</span>
+                <span className="urow__name"><span className="mono">{u.name}</span>{phone && <span className="small text-3" data-testid="user-active">Last active: {lastActive(u, now / 1000).toLowerCase()}</span>}</span>
                 <select className="role" aria-label={`Role for ${u.name}`} value={pending ?? u.role}
                   onChange={(e) => { const role = e.target.value as Role; setAsk(role === u.role ? null : { name: u.name, kind: "role", role }); }}>
                   {ROLES.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
@@ -118,7 +118,7 @@ export function Users({ ctx }: { ctx: PanelContext }) {
                 {!phone && <span className="small text-2">{lastActive(u, now / 1000)}</span>}
                 <div className="urow__acts">
                   <button type="button" className="btn-row" onClick={() => setAsk({ name: u.name, kind: "password" })}>Reset password</button>
-                  <button type="button" className="btn-row btn-row--remove" onClick={() => setAsk({ name: u.name, kind: "remove" })}>Remove</button>
+                  <button type="button" className="btn-row" onClick={() => setAsk({ name: u.name, kind: "remove" })}>Remove</button>
                 </div>
               </div>
               {mine?.kind === "role" && (

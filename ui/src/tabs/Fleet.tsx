@@ -181,21 +181,23 @@ function CapRow({ ctx }: { ctx: PanelContext }) {
 
 function Wall({ ctx }: { ctx: PanelContext }) {
   const n = ctx.robots.length;
+  const across = Math.max(1, Math.min(n, ctx.width >= 1100 ? 4 : ctx.width >= 640 ? 2 : 1));
   return (
-    <div className="wall" data-testid="wall" style={{ ["--wall-n" as string]: Math.max(1, Math.min(n, 4)) }}>
+    <div className="wall" data-testid="wall" style={{ ["--wall-n" as string]: across, ["--wall-rows" as string]: Math.ceil(n / across) }}>
       {ctx.robots.map((v) => (
         <div key={v.r.name} className={`walltile tile-v-${v.key} ${v.unconfirmed ? "is-stop-failed" : ""}`}>
+          <div className="walltile__in">
           <div className="walltile__head">
             <span className="walltile__id"><span className="mono">{v.r.name}</span>{v.paused && <span className="walltile__paused" title={v.pausedText?.long} data-testid="paused">❚❚ Paused</span>}</span>
             {v.fresh && <span className="mono walltile__fresh">{v.fresh}</span>}
           </div>
           <span className={`walltile__verdict v-${v.key} ${v.dim ? "is-dim" : ""}`} style={v.word.length > 7 ? { ["--fit" as string]: 7 / v.word.length } : undefined}><span className="mono">{v.glyph}</span>{v.word}</span>
           {v.hasReason && <span className="walltile__reason">{v.shownReason}</span>}
-          <div className="spacer" />
           <div className={`walltile__bat ${v.dim ? "is-dim" : ""}`}>
             <span className="microlabel">BATTERY</span>
             <span className={`mono walltile__num ${v.batteryLow ? "tone-warn" : ""}`}>{v.battery}</span>
             <span className="mono walltile__pct">%</span>
+          </div>
           </div>
         </div>
       ))}
