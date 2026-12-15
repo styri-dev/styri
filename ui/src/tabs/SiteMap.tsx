@@ -443,7 +443,7 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
   const boxes: Box[] = [];
   const hit = (b: Box) => boxes.some((o) => b.x < o.x + o.w && b.x + b.w > o.x && b.y < o.y + o.h && b.y + b.h > o.y);
   if (sheetOpen) boxes.push({ x: mw - 162, y: 8, w: 162, h: 56 });
-  if (phone && sheetOn) boxes.push({ x: 0, y: visH - 36, w: 16 + scaleM * sc + 48, h: 36 }); // the scale, just over the drawer
+  if (phone && sheetOn && !sheetOpen) boxes.push({ x: 0, y: visH - 36, w: 16 + scaleM * sc + 48, h: 36 }); // the scale, just over the drawer
   const off = !(phone && sheetOn) && !editing && !send ? placed.filter((v) => { const x = X(v.r.pose!.x), y = Y(v.r.pose!.y); return x < 0 || x > mw || y < 0 || y > visH; }).length : 0;
   if (off) boxes.push({ x: 0, y: 8, w: 260, h: 56 });
   if (editing) boxes.push({ x: 0, y: 0, w: mw, h: 76 }, { x: 0, y: visH - 52, w: 460, h: 52 });
@@ -714,10 +714,13 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
       {off > 0 && (
         <button type="button" className="mapchip" data-testid="off-screen" onPointerDown={stopEv} onPointerUp={stopEv} onClick={() => { setZoom(1); setPan([0, 0]); setFitAll(true); }}>{off} robot{off > 1 ? "s" : ""} off-screen · Fit all</button>
       )}
-      <div className="mapscale" style={{ bottom: scaleBottom }}>
-        <span className="mono">{scaleM} m</span>
-        <span className="mapscale__bar" style={{ width: Math.round(scaleM * sc) }} />
-      </div>
+      {/* The strip over a phone's open drawer is too short for the scale beside the robot's tag and Center on robot. */}
+      {!sheetOpen && (
+        <div className="mapscale" style={{ bottom: scaleBottom }}>
+          <span className="mono">{scaleM} m</span>
+          <span className="mapscale__bar" style={{ width: Math.round(scaleM * sc) }} />
+        </div>
+      )}
 
       {send && sel && (
         <div className="confirm" style={confirmStyle} onPointerDown={stopEv} onPointerUp={stopEv}>
