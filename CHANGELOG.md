@@ -1,5 +1,45 @@
 # Changelog
 
+## 3.2.0-rc.1 (release candidate, from the v3 branch; 3.1.1 stays the default until 3.2 is final)
+
+What a command does is unchanged: the same commands, roles, timeouts, stop steps and Listen rules. One
+question is new before Replace, marked **Changed**. Styri Pro's 3.2 (the incident report, the shift report
+and "Was the likely cause right?") is in Styri Pro's release notes.
+
+- **Drive shows where the robot is going.** A live mini-map sits over the hold-to-drive pad: heading up,
+  the path ahead and nearby robots by state. The clearance arc appears only when the bridge's own
+  obstacle check reports one; with no value there is no arc. Stop, speed mode and the readouts work as before.
+- **Leaving Drive always stops the robot first.** Done is on every device and goes back to where Drive was
+  opened. Every way out (Done, back, another tab, logging out) sends zero velocity and releases the robot
+  first.
+- **Drive greyed, with the reason,** on a robot in Control that can't be driven right now.
+- **Changed: Replace asks first when another system runs the robot.** With a goal running and a Run by that
+  names another system, Replace shows what was asked, its order now, and "{robot} is run by {Run by}.
+  Replacing its order cancels that system's order. Replace anyway?" It sends only on Replace order. Run by
+  Styri or not set: Replace sends at once, as before.
+- **Wall display for a TV.** Four robots across, with each tile's type sized to the tile, from a laptop to
+  a 1080p TV; cards fit what they show and the page scrolls. The user menu stays, with Exit wall display;
+  Exit, Esc and the logo leave it. Not offered on a phone.
+- **Control and Listen marks.** Mode chips show a filled dot (Control) or a hollow ring (Listen), and the
+  map draws the same mark at each robot's tail.
+- **Fleet:** the grid is four across from 1100 px wide. The big tile (1–3 robots) puts status first, then
+  name and mode, Run by, model and protocol, task, speed and last command, and battery with a bar. A robot
+  waiting behind another has an amber card.
+- **Map:** the key is one list (Control, Listen, the states), with a row that goes to Fleet when a robot is
+  on another map. Tapping the selected robot again closes its card. Portrait tablets and windows under
+  900 px get the card as a sheet at the bottom, and the floor stays put above it. On a phone, the open
+  drawer never covers the selected robot's tag.
+- **Steadier panel.** A page that fails to draw no longer takes the whole panel down; the theme and tabs
+  stay. Lists keep their scroll as they refresh, and on an iPhone the app fits the height Safari shows.
+- **Navigation:** the logo ("Styri home") goes to Fleet; the in-app back is the browser's back; phone tabs fit
+  or scroll; Topics wraps on a phone. The LIVE dot is neutral: colour is robot status only.
+- **site.shifts** in styri.yaml: optional shift start times (one to six, HH:MM). Only Styri Pro's shift report
+  uses them; Activity links to the shift report when Styri Pro provides one.
+- Docs: `docs/design/read-only-adapters.md`, the design for read-only vendor adapters (no code yet).
+
+Not in 3.2, planned for 3.3: the exported incident file's summary strip at the top, and its light mode (it is
+dark only).
+
 ## 3.1.1
 
 3.1.1-rc.1, released as is: only the version changed. Everything below, from 3.1.1-rc.1, is in 3.1.1.
