@@ -109,6 +109,7 @@ export interface RobotModel {
   waiting_behind?: string | null; // live: has a task, stands still, and another robot that was moving has stopped
   driver: string | null; // who's holding the joystick
   off_graph: number | null; // metres from the route
+  other_map?: string | null; // the map it reports, when that isn't the site's: listed, not drawn on the floor plan
   mode: string | null; // VDA 5050 operatingMode
   control_mode: "listen" | "control"; // listen: another system commands it, Styri sends nothing
   // A label only, never who may command it: what gives it its orders (styri.yaml's run_by, or an admin's).

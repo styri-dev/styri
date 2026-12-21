@@ -26,3 +26,8 @@ export function ModeBadge({ r, size }: { r: RobotModel; size?: "sm" | "grid" }) 
     </span>
   );
 }
+
+/** A robot on a map that isn't the site's: named in Fleet and on its card, since the floor plan doesn't draw it. */
+export function OtherMap({ r }: { r: RobotModel }) {
+  return r.other_map ? <span className="xsmall text-2 ellipsis" data-testid="other-map">On another map: <span className="mono">{r.other_map}</span></span> : null;
+}

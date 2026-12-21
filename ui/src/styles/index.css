@@ -256,6 +256,10 @@ p { margin: 0; }
 .ftile--big { gap: 16px; min-height: 0; padding: 24px 28px; overflow: hidden; container-type: size; }
 .ftile--grid { gap: 12px; padding: 20px 20px 18px; min-height: 248px; }
 .ftile__head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+/* Big tile: when name, mode and Run by don't fit on one line, the tags go under the name. */
+.ftile--big .ftile__head { flex-wrap: wrap; row-gap: 8px; }
+.ftile--big .ftile__tags { flex-wrap: wrap; row-gap: 6px; }
+.ftile--big .badge-runby { flex-shrink: 0; }
 .ftile__id { display: flex; align-items: center; gap: 10px; min-width: 0; flex-wrap: wrap; }
 .ftile__name { font-family: var(--font-mono); font-size: 28px; font-weight: 500; line-height: 1; white-space: nowrap; letter-spacing: -0.01em; }
 .ftile--grid .ftile__name { font-size: 18px; }
@@ -357,6 +361,8 @@ p { margin: 0; }
 .card__verdict { display: flex; align-items: center; gap: 6px; font-family: var(--font-mono); font-size: 13px; font-weight: 500; letter-spacing: 0.04em; line-height: 1; white-space: nowrap; }
 .card__verdict .mono { font-size: 12px; }
 .card__meta { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--text-2); min-width: 0; flex-wrap: wrap; }
+.card__othermap, .ftile__othermap { display: flex; margin-top: 6px; min-width: 0; }
+.ftile__othermap { margin-top: 0; font-size: 14px; }
 .card__vendor { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-left: 4px; }
 .card__fresh { font-family: var(--font-mono); font-size: 11px; font-weight: 500; white-space: nowrap; }
 .card__reason { display: block; font-size: 16px; font-weight: 500; line-height: 1.35; text-wrap: pretty; }
@@ -552,7 +558,11 @@ p { margin: 0; }
 .activity__bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .activity__bar .page-title { margin-right: 12px; }
 .activity__bar .spacer { min-height: 0; }
-.activity__export { display: flex; gap: 8px; }
+.activity__export { flex-shrink: 0; }
+.activity__export > .btn-outline { min-height: 40px; }
+.menu__box--export { top: 46px; min-width: 160px; }
+.menu__box a[role="menuitem"] { display: flex; align-items: center; min-height: 46px; padding: 0 16px; color: var(--ink); font-size: 15px; font-weight: 500; text-decoration: none; }
+.menu__box a[role="menuitem"]:hover { background: var(--surface-2); }
 .filter { position: relative; display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 0; background: var(--surface); font-size: 14px; white-space: nowrap; max-width: 100%; overflow: hidden; }
 .filter.is-on { border-color: var(--accent); background: var(--accent-bg); }
 .filter input[type="checkbox"] { margin: 0; accent-color: var(--ink); cursor: pointer; }

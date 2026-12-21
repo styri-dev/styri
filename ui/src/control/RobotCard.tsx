@@ -4,7 +4,7 @@ import { clock } from "../format";
 import { destOf, HARDWARE_STOP, progressOf, PROTOCOL, type RobotView, stopOnly, verbOf } from "../view";
 import { Spinner } from "./Header";
 import { Joystick } from "./Joystick";
-import { LISTEN_NOTE, ModeBadge, modeOf } from "./Mode";
+import { LISTEN_NOTE, ModeBadge, modeOf, OtherMap } from "./Mode";
 
 const NOTICE_MS = 8000; // a refusal says its piece, then the card's own line comes back
 const MAY_NOT_REACH = "It may not reach the robot. Use its own stop button.";
@@ -213,6 +213,7 @@ export function RobotCard({ ctx, v, where, ref }: { ctx: PanelContext; v: RobotV
                 {v.fresh && <span className={`card__fresh ${disc ? "text-1" : "text-3"}`}>{v.fresh}</span>}
               </div>
             )}
+            {!collapsed && r.other_map && <div className="card__othermap"><OtherMap r={r} /></div>}
           </div>
         )}
         {showReason && <div className={`c-reason v-${v.key}`}><span className={`card__reason v-${v.key}`}>{v.reason}</span></div>}
