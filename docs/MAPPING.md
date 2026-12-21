@@ -230,6 +230,7 @@ site:
   map: /etc/styri/site/map.yaml      # optional background
   graph: /etc/styri/site/graph.json  # node graph for VDA 5050 orders
   max_off_graph: 2                   # metres from a node, off every edge, before an order is refused
+  shifts: ["06:00", "14:00", "22:00"]  # optional: when shifts start, for Styri Pilot's shift report
 
 control:
   enabled: true                      # off by default: see SAFETY.md

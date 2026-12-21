@@ -6,6 +6,7 @@ import { HARDWARE_STOP, ROLE_LABEL } from "../view";
 import { modeOf } from "./Mode";
 
 const HOLD_MS = 1000;
+const WALL_MIN = 600; // the wall display is for a TV, a laptop or a tablet: no way in on a phone
 const NOTE_KEY = "styri.controlNote";
 /** Control on the panel only allows it: each robot's own mode decides. */
 export const CONTROL_NOTE = "Each robot's own mode decides. Control: operators and admins command it from here. Listen: another system gives its orders, and Styri sends it nothing. Operator stop is a software stop, not a safety function.";
@@ -89,7 +90,9 @@ function roleNote(role?: string) {
 }
 
 function Menu({ ctx }: { ctx: PanelContext }) {
-  const { access, phone, go } = ctx;
+  const { access, phone } = ctx;
+  // From the wall display, any other page leaves it.
+  const go: PanelContext["go"] = (...a) => { if (ctx.wall) ctx.exitWall(true); ctx.go(...a); };
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -128,8 +131,10 @@ function Menu({ ctx }: { ctx: PanelContext }) {
           </span>
           {access.admin && <button type="button" role="menuitem" onClick={pick(() => go("users"))}>Users and settings</button>}
           <button type="button" role="menuitem" onClick={pick(() => go("configuration"))}>Configuration</button>
-          <button type="button" role="menuitem" onClick={pick(() => { ctx.setWall(true); go("fleet"); })}>Wall display</button>
-          {access.loggedIn && <button type="button" role="menuitem" data-testid="log-out" onClick={pick(() => logout(ctx.send))}>Log out</button>}
+          {ctx.wall
+            ? <button type="button" role="menuitem" data-testid="wall-exit" onClick={pick(() => ctx.exitWall())}>Exit wall display</button>
+            : ctx.width >= WALL_MIN && <button type="button" role="menuitem" data-testid="wall-enter" onClick={pick(() => ctx.setWall(true))}>Wall display</button>}
+          {access.loggedIn && <button type="button" role="menuitem" data-testid="log-out" onClick={pick(() => { ctx.exitWall(true); logout(ctx.send); })}>Log out</button>}
         </div>
       )}
     </div>
@@ -168,7 +173,10 @@ export function Header({ ctx, bare, hideStrip }: { ctx: PanelContext; bare?: boo
     <>
       <header className="header">
         <div className="brand">
-          <div className="brand__mark"><Logo /><span className="wordmark">styri</span></div>
+          <a href="#fleet" className="brand__mark" data-testid="logo-home" aria-label="Styri home" title="Fleet" translate="no"
+            onClick={(e) => { e.preventDefault(); if (wall) ctx.exitWall(true); ctx.go("fleet"); }}>
+            <Logo /><span className="wordmark notranslate" translate="no">styri</span>
+          </a>
           {!phone && (
             <div className="brand__site">
               {site && <span className="brand__name">{site}</span>}
@@ -188,6 +196,12 @@ export function Header({ ctx, bare, hideStrip }: { ctx: PanelContext; bare?: boo
             </div>
           )}
         </div>
+        {!bare && wall && (
+          <div className="header__right" data-testid="wall-menu">
+            <button type="button" className="btn-outline btn-outline--header" data-testid="wall-exit-button" title="Exit wall display (Esc)" aria-label="Exit wall display" onClick={() => ctx.exitWall()}>Exit</button>
+            {(access.loggedIn || !access.auth) && <Menu ctx={ctx} />}
+          </div>
+        )}
         {!bare && !wall && (
           <div className="header__right">
             {access.stop && robots.some((v) => v.r.control_mode === "control") && !ctx.noRobots && view !== "login" && <StopAll ctx={ctx} />}
@@ -254,7 +268,7 @@ export function Banners({ ctx }: { ctx: PanelContext }) {
             try { localStorage.setItem(NOTE_KEY, "1"); } catch { /* private window */ }
           }} />
       )}
-      {access.control && !disc && noted && (
+      {access.control && !disc && noted && !(ctx.phone && ctx.ui.drive && ctx.view === "robot") && (
         <div className="cline" data-testid="control-line">
           <span className="cline__text">Control allowed{robots.length > 0 && <> · {ctl} Control · {robots.length - ctl} Listen</>}</span>
           <button type="button" className="cline__info" aria-expanded={more} aria-label="What this means" title="What this means"

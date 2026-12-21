@@ -37,7 +37,7 @@ async function setMode(page: Page, robot: string, mode: "listen" | "control") {
   expect(reply.type).toBe("ack");
 }
 
-test("the filter: counts by mode, only that mode's robots, and the Map's Needs attention / All robots switch", async ({ page }) => {
+test("the filter: counts by mode, only that mode's robots, and the Map's Names switch in Key", async ({ page }) => {
   await page.goto("/#fleet");
   await login(page);
   await setMode(page, "agv-08", "listen");
@@ -53,11 +53,17 @@ test("the filter: counts by mode, only that mode's robots, and the Map's Needs a
     await expect(page.locator('.ftile[data-robot="agv-08"]')).toBeVisible();
     await expect(filter.getByTestId("filter-note")).toContainText("1 of 3 shown");
 
-    // v4: the Map has no fleet column; Exceptions / All robots decides what's labelled there.
+    // 3.2 (D1): no toggle on the map. Names come on with the Names switch inside Key; a name shows on hover too.
     await page.goto("/#map");
-    await expect(page.getByTestId("map-mode").locator('[data-map-mode="exceptions"]')).toHaveAttribute("aria-pressed", "true");
-    await page.getByTestId("map-mode").locator('[data-map-mode="all"]').click();
+    await expect(page.getByTestId("map-mode")).toHaveCount(0);
+    await page.locator('button[data-robot="agv-07"]').hover();
+    await expect(page.locator(".maplabel", { hasText: "agv-07" })).toHaveCount(1);
+    await page.getByTestId("map-key").click();
+    const names = page.getByTestId("key-names").getByRole("switch");
+    await expect(names).not.toBeChecked();
+    await names.check();
     for (const name of ["amr-01", "agv-07", "agv-08"]) await expect(page.locator(".maplabel", { hasText: name })).toHaveCount(1);
+    await names.uncheck();
   } finally {
     await setMode(page, "agv-08", "control");
   }
@@ -209,8 +215,9 @@ test("a robot on another map is listed with its map, not drawn, and still counts
     await page.getByTestId("map-key").click();
     await expect(page.getByTestId("key-other-map")).toHaveText("1 robot on another map: not drawn, see Fleet");
 
-    // Its card, opened from Fleet, says where it is.
-    await page.goto("/#fleet");
+    // Its card, opened from Fleet (the key's last row goes there), says where it is.
+    await page.getByTestId("key-other-map").click();
+    await expect(page).toHaveURL(/#fleet$/);
     await tile.click();
     await expect(page.getByTestId("control-drawer").getByTestId("other-map")).toHaveText("On another map: plant-b");
   } finally {

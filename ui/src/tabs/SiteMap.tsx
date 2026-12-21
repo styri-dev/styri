@@ -1,8 +1,8 @@
 import { type CSSProperties, type PointerEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PanelContext, SendPlan, SendStop } from "../App";
 import type { GraphNode, RobotModel } from "../bridge";
-import { MODE_LETTER, MODE_WORD, modeOf } from "../control/Mode";
-import { nodeName, PROTOCOL, type RobotView, type VerdictKey } from "../view";
+import { MODE_WORD, modeOf, otherSystem } from "../control/Mode";
+import { destOf, nodeName, progressOf, PROTOCOL, type RobotView, type VerdictKey } from "../view";
 import { addEdge, addNode, findRoute, type Graph, moveNode, removeEdge, removeNode } from "./graphEdit";
 
 type Tool = "move" | "add" | "connect" | "delete";
@@ -47,25 +47,41 @@ function boundsOf(nodes: GraphNode[], robots: RobotModel[], bg: { scale: number;
   return b;
 }
 
-/** A robot's footprint: a rounded box with a nose for its heading. Colour is the verdict; the selected one is ink
- *  with an accent ring. `w` is the footprint's length in pixels. */
-export function Marker({ kind, selected, unconfirmed, outline, w = 30, heading = 0, size = 56 }: {
-  kind: VerdictKey; selected?: boolean; unconfirmed?: boolean; outline?: boolean; w?: number; heading?: number; size?: number;
-}) {
+export type FootprintProps = {
+  kind: VerdictKey; selected?: boolean; unconfirmed?: boolean; outline?: boolean; w?: number; heading?: number;
+  mode?: "listen" | "control"; // the mode mark at its tail: Control a filled ink dot, Listen a hollow ring
+};
+
+/** A robot's footprint, drawn at 0,0 in an SVG: a rounded box with a nose for its heading. Colour is the verdict; the
+ *  selected one is ink with an accent ring. `w` is the footprint's length in pixels; `heading` is in screen degrees. */
+export function Footprint({ kind, selected, unconfirmed, outline, w = 30, heading = 0, mode }: FootprintProps) {
   const ghost = kind === "stale" || kind === "waiting";
   const h = w * 0.625, rx = w / 8;
   const fill = unconfirmed ? "var(--fault)" : selected && !ghost ? "var(--ink)" : outline ? "var(--map-floor)" : FILL[kind];
   const stroke = ghost ? "var(--quiet)" : outline ? FILL[kind] : "none";
   const nose = ghost || outline ? "var(--quiet)" : "var(--map-floor)";
   const ring = selected ? "var(--accent)" : unconfirmed ? "var(--fault)" : null;
-  const box = Math.max(size, w * 2);
+  const dot = Math.max(4, w * 0.22), line = Math.max(1.5, w / 12);
   return (
-    <svg className="marker__svg" width={box} height={box} viewBox={`${-box / 2} ${-box / 2} ${box} ${box}`} style={{ left: (size - box) / 2, top: (size - box) / 2 }}>
+    <>
       {ring && <circle r={w * 0.92} fill="none" stroke={ring} strokeWidth={Math.max(2, w / 12)} />}
       <g transform={`rotate(${heading})`}>
         <rect x={-w / 2} y={-h / 2} width={w} height={h} rx={rx} fill={fill} stroke={stroke} strokeWidth={ghost || outline ? 2 : 0} strokeDasharray={ghost ? "3 3" : undefined} />
         <path d={`M${w * 0.21} ${-h * 0.27} L${w * 0.42} 0 L${w * 0.21} ${h * 0.27} Z`} fill={nose} />
+        {mode === "control" && <circle cx={-w * 0.79} r={dot} fill="var(--ink)" stroke="var(--map-floor)" strokeWidth={line} data-testid="marker-mode" data-mode="control" />}
+        {mode === "listen" && <circle cx={-w * 0.79} r={dot - line / 2} fill="var(--map-floor)" stroke="var(--ink)" strokeWidth={line} data-testid="marker-mode" data-mode="listen" />}
       </g>
+    </>
+  );
+}
+
+/** A footprint as a map marker: an SVG box around it, `size` px across, positioned by its button. */
+export function Marker({ size = 56, ...p }: FootprintProps & { size?: number }) {
+  const w = p.w ?? 30;
+  const box = Math.max(size, w * 2.4);
+  return (
+    <svg className="marker__svg" width={box} height={box} viewBox={`${-box / 2} ${-box / 2} ${box} ${box}`} style={{ left: (size - box) / 2, top: (size - box) / 2 }}>
+      <Footprint {...p} w={w} />
     </svg>
   );
 }
@@ -117,11 +133,41 @@ export function floorMarkup(svgText: string): { viewBox: string; body: string; w
   return { viewBox: vb.join(" "), body: new XMLSerializer().serializeToString(out.documentElement).replace(/^<g[^>]*>|<\/g>$/g, ""), width: vb[2] };
 }
 
-const KEY: { kind: VerdictKey; label: string; inner?: string; outline?: boolean }[] = [
-  { kind: "ok", label: "OK" },
-  { kind: "ok", label: "Paused", inner: "❚❚" }, { kind: "stale", label: "Stale" },
-  { kind: "offline", label: "Offline", inner: "⊘" }, { kind: "warn", label: "Off graph", outline: true },
-  { kind: "warn", label: "Warning" }, { kind: "fault", label: "Fault" },
+/** The site's floor: the background's size in pixels and, for an SVG floor, its shapes in the map's own greys. */
+export function useFloor(bg: { url: string; scale: number; origin: [number, number] } | null | undefined) {
+  const [floor, setFloor] = useState<{ url: string; viewBox: string; body: string } | null>(null);
+  const [size, setSize] = useState<[number, number]>(); // the background's pixels
+  useEffect(() => {
+    if (!bg) return;
+    const probe = new Image();
+    probe.onload = () => setSize([probe.width, probe.height]);
+    probe.src = bg.url;
+    // An SVG floor is drawn in the map's own greys, in both themes. Anything else is shown as the image it is.
+    let gone = false;
+    fetch(bg.url, { cache: "force-cache" })
+      .then((res) => (res.ok && (res.headers.get("content-type") ?? "").includes("svg") ? res.text() : null))
+      .then((text) => {
+        const m = text ? floorMarkup(text) : null;
+        if (!gone) setFloor(m ? { url: bg.url, viewBox: m.viewBox, body: m.body } : null);
+      })
+      .catch(() => { if (!gone) setFloor(null); });
+    return () => { gone = true; };
+  }, [bg]);
+  return { floor, size };
+}
+
+// The key (3.2): the mode marks first, then the states, as the map draws them. No protocol.
+type KeyRow = { title: string; text: string; mark: FootprintProps & { inner?: string } };
+const KEY: KeyRow[] = [
+  { title: "Control", text: "Styri can send, pause, stop and drive it.", mark: { kind: "ok", mode: "control", heading: 0 } },
+  { title: "Listen", text: "Another system runs it. Styri sends it nothing.", mark: { kind: "ok", mode: "listen", heading: 0 } },
+  { title: "◆ Fault", text: "Stopped and needs a person. Tag shows the cause.", mark: { kind: "fault", heading: 0 } },
+  { title: "▲ Warning", text: "Waiting or degraded. Dotted line shows what it waits on.", mark: { kind: "warn", heading: 0 } },
+  { title: "● OK", text: "Running normally. Points the way it faces.", mark: { kind: "ok", heading: 0 } },
+  { title: "Selected", text: "Its route is drawn in the same colour.", mark: { kind: "ok", selected: true, heading: 0 } },
+  { title: "Off graph", text: "Away from its route.", mark: { kind: "warn", outline: true, heading: 0 } },
+  { title: "❚❚ Paused", text: "Holding its task.", mark: { kind: "ok", heading: 0, inner: "❚❚" } },
+  { title: "◌ Stale · ⊘ Offline", text: "No data lately: drawn where it was last seen.", mark: { kind: "stale", heading: 0 } },
 ];
 
 function NoMap({ ctx }: { ctx: PanelContext }) {
@@ -148,7 +194,7 @@ function NoMap({ ctx }: { ctx: PanelContext }) {
   );
 }
 
-let shownMode: "exceptions" | "all" = "exceptions"; // stays as you move between pages
+let shownMode: "exceptions" | "all" = "exceptions"; // D1: Key's Names switch ("all" names every robot); stays as you move between pages
 
 export function SiteMap({ ctx }: { ctx: PanelContext }) {
   if (!ctx.hasMap) return <NoMap ctx={ctx} />;
@@ -190,10 +236,10 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
   const [pan, setPan] = useState<[number, number]>([0, 0]);
   const [fitAll, setFitAll] = useState(false);
   const [keyOpen, setKeyOpen] = useState(false);
+  const [replaceAsk, setReplaceAsk] = useState(false); // replacing the order of a robot another system runs: asked first
   const [mode, setMode] = useState<"exceptions" | "all">(() => shownMode);
   const pickMode = (m: "exceptions" | "all") => { shownMode = m; setMode(m); };
-  const [floor, setFloor] = useState<{ url: string; viewBox: string; body: string } | null>(null);
-  const [size, setSize] = useState<[number, number]>(); // the background's pixels
+  const [hover, setHover] = useState<string | null>(null); // D1: a robot's name shows while the pointer is on it
   const [pane, setPane] = useState<[number, number]>([700, 500]);
   const paneRef = useRef<HTMLDivElement>(null);
   const dragging = useRef<string | null>(null);
@@ -205,6 +251,7 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
   const byId = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
   const models = robots.map((v) => v.r);
   const bg = site?.background;
+  const { floor, size } = useFloor(bg);
 
   useLayoutEffect(() => {
     const el = paneRef.current!;
@@ -214,42 +261,33 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  useEffect(() => {
-    if (!bg) return;
-    const probe = new Image();
-    probe.onload = () => setSize([probe.width, probe.height]);
-    probe.src = bg.url;
-    // An SVG floor is drawn in the map's own greys, in both themes. Anything else is shown as the image it is.
-    let gone = false;
-    fetch(bg.url, { cache: "force-cache" })
-      .then((res) => (res.ok && (res.headers.get("content-type") ?? "").includes("svg") ? res.text() : null))
-      .then((text) => {
-        const m = text ? floorMarkup(text) : null;
-        if (!gone) setFloor(m ? { url: bg.url, viewBox: m.viewBox, body: m.body } : null);
-      })
-      .catch(() => { if (!gone) setFloor(null); });
-    return () => { gone = true; };
-  }, [bg]);
-
   const editing = !!draft;
   const selV = robots.find((v) => v.r.name === ui.sel);
   const sel = selV?.r;
   const drive = ui.drive && !!sel;
   const [mw, mh] = pane;
-  const sheetOn = phone && !!sel;
-  const visH = drive && phone ? mh * 0.22 : sheetOn ? Math.max(160, mh - (ui.sheetH || 250)) : mh;
-  const sheetOpen = sheetOn && ui.sheetOpen && !drive;
+  // Portrait tablets and phones: the card comes up from the bottom as a sheet (App's ui.sheet). On a tablet the floor
+  // keeps to the top band whether a card is up or not, so the map never moves when the sheet opens or closes; the
+  // sheet uses the space under it. A phone fits the strip above its sheet, as before.
+  const sheetOn = ui.sheet && !!sel;
+  const tabletSheet = ui.sheet && !phone && !editing;
+  const band = Math.round(Math.min(mh, Math.max(mh * 0.44, (mw * 960) / 1600)));
+  // R16: after Fit all, with no card up, a portrait tablet shows the floor in the middle of the whole pane.
+  const centred = tabletSheet && fitAll && !sheetOn;
+  const visH = drive && phone ? mh * 0.22 : phone && sheetOn ? Math.max(72, mh - (ui.sheetH || 250)) : tabletSheet && !centred ? band : mh;
+  const sheetOpen = phone && sheetOn && ui.sheetOpen && !drive;
 
   // The fit: cover and centre on the selection, or the whole floor. Same rules as the design's.
   const B = frozen.current ?? boundsOf(nodes, models, bg, size);
   const bw = B.x1 - B.x0, bh = B.y1 - B.y0;
-  // The whole floor, clear of the controls at the top and the scale at the bottom. Fit all does the same after a zoom.
-  const padT = phone ? 60 : 72, padB = phone ? 12 : 40;
+  // The whole floor with the same margin on all four sides (R16), deep enough to clear the controls at the top and the
+  // scale at the bottom. Fit all does the same after a zoom.
+  const pad = 64;
   // Below 1100 px the map fills its height (no empty band): the floor covers the pane and the view centres on what matters.
   const narrow = typeof window !== "undefined" && window.innerWidth < 1100;
   const coverFit = narrow && !editing && !fitAll; // Fit all shows the whole floor again
   // Up to covering the pane, but never so far that a robot leaves it.
-  const contain = phone ? Math.min((mw - 32) / bw, (visH - 24) / bh) : Math.min((mw - 40) / bw, (visH - padT - padB) / bh);
+  const contain = phone ? Math.min((mw - 32) / bw, (visH - 24) / bh) : Math.min((mw - 2 * pad) / bw, (visH - 2 * pad) / bh);
   const posed = models.filter((r) => r.pose).map((r) => r.pose!);
   const R = posed.length ? { x0: Math.min(...posed.map((q) => q.x)) - 2, x1: Math.max(...posed.map((q) => q.x)) + 2, y0: Math.min(...posed.map((q) => q.y)) - 2, y1: Math.max(...posed.map((q) => q.y)) + 2 } : null;
   const keepAll = R ? Math.min((mw - 32) / (R.x1 - R.x0), (visH - 24) / (R.y1 - R.y0)) : contain;
@@ -262,7 +300,7 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
   const mid = (ps: { x: number; y: number }[]) => ({ x: ps.reduce((a, q) => a + q.x, 0) / ps.length, y: ps.reduce((a, q) => a + q.y, 0) / ps.length });
   const focusP = sel?.pose ?? (coverFit && phone && hot.length ? mid(hot) : coverFit && R ? { x: (R.x0 + R.x1) / 2, y: (R.y0 + R.y1) / 2 } : { x: (B.x0 + B.x1) / 2, y: (B.y0 + B.y1) / 2 });
   let ox = (mw - bw * sc) / 2 - B.x0 * sc;
-  let oy = (phone ? (visH - bh * sc) / 2 : padT + (visH - padT - padB - bh * sc) / 2) + B.y1 * sc;
+  let oy = (visH - bh * sc) / 2 + B.y1 * sc;
   // Following a robot stops at the floor's edge, unless the robot itself has gone past it.
   const F = drive || sheetOpen ? { x0: Math.min(B.x0, focusP.x), y0: Math.min(B.y0, focusP.y), x1: Math.max(B.x1, focusP.x), y1: Math.max(B.y1, focusP.y) } : B;
   if ((F.x1 - F.x0) * sc > mw - 16) ox = Math.min(16 - F.x0 * sc, Math.max(mw - 16 - F.x1 * sc, mw / 2 - focusP.x * sc));
@@ -304,7 +342,11 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
     const places = all.map((s) => ({ ...(s.node ? { node: s.node } : { x: s.point![0], y: s.point![1] }), ...(s.theta != null ? { theta: s.theta } : {}) }));
     ctx.send({ action: "GOAL", robot: sel.id, ...(places.length > 1 ? { stops: places } : places[0]), ...(busy ? { replace: true } : {}) });
     ui.setSend(null);
+    setReplaceAsk(false);
   };
+  const runBy = busy && sel ? otherSystem(sel.run_by) : "";
+  const curProg = sel ? progressOf(sel) : null;
+  useEffect(() => setReplaceAsk(false), [ui.send, sel?.id]); // a changed or closed plan asks again
   const addStop = () => ui.send && ui.setSend({ step: "pick", stops: [...(ui.send.stops ?? []), stopOf(ui.send)] });
   const backStop = () => {
     const stops = ui.send?.stops ?? [];
@@ -397,15 +439,17 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
   const send = ui.send;
   const mapTools = !editing && !send && !(drive && phone) && !sheetOpen;
   const canEdit = access.admin && !!site?.editable;
+  const scaleM = [1, 2, 5, 10, 20, 50].find((m) => m * sc >= 70) ?? 100;
   const boxes: Box[] = [];
   const hit = (b: Box) => boxes.some((o) => b.x < o.x + o.w && b.x + b.w > o.x && b.y < o.y + o.h && b.y + b.h > o.y);
   if (sheetOpen) boxes.push({ x: mw - 162, y: 8, w: 162, h: 56 });
+  if (phone && sheetOn && !sheetOpen) boxes.push({ x: 0, y: visH - 36, w: 16 + scaleM * sc + 48, h: 36 }); // the scale, just over the drawer
   const off = !(phone && sheetOn) && !editing && !send ? placed.filter((v) => { const x = X(v.r.pose!.x), y = Y(v.r.pose!.y); return x < 0 || x > mw || y < 0 || y > visH; }).length : 0;
   if (off) boxes.push({ x: 0, y: 8, w: 260, h: 56 });
   if (editing) boxes.push({ x: 0, y: 0, w: mw, h: 76 }, { x: 0, y: visH - 52, w: 460, h: 52 });
   const clusterW = canEdit ? 320 : 224;
   if (mapTools) boxes.push({ x: mw - 12 - clusterW, y: 8, w: clusterW + 12, h: 56 });
-  if (mapTools && keyOpen) boxes.push({ x: mw - 312, y: 60, w: 312, h: 180 });
+  if (mapTools && keyOpen) boxes.push({ x: mw - 352, y: 60, w: 352, h: 560 });
 
   // Sizes in the design's map units (1600 across the floor), so tags read the same on a tablet and a wall screen.
   const floorW = bg && size ? size[0] * bg.scale : bw;
@@ -413,25 +457,27 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
   const fpW = Math.max(phone ? 22 : 24, 48 * u); // a footprint's length
   const at = (units: number, min: number) => Math.max(min, units * u);
   const exception = (v: RobotView) => v.unconfirmed || v.key === "fault" || v.key === "warn";
-  const chipped = (v: RobotView) => mode === "all" || v.r.name === ui.sel || v.key === "stale" || v.key === "offline" || v.key === "waiting" || v.driven;
-  if (!editing && !send) boxes.push(phone ? { x: 0, y: visH - 92, w: 240, h: 92 } : { x: 0, y: 0, w: 300, h: 64 }); // Needs attention / All robots
+  const chipped = (v: RobotView) => mode === "all" || v.r.name === ui.sel || v.r.name === hover || v.key === "stale" || v.key === "offline" || v.key === "waiting" || v.driven;
 
   const order = [...placed].sort((a, b) => Number(b.r.name === ui.sel) - Number(a.r.name === ui.sel) || Number(exception(b)) - Number(exception(a)));
   order.forEach((v) => boxes.push({ x: X(v.r.pose!.x) - fpW / 2, y: Y(v.r.pose!.y) - fpW / 2, w: fpW, h: fpW }));
   const labels: Label[] = [];
   const tags: Tag[] = [];
-  const cramped = sheetOn; // a phone with a robot card up
+  const cramped = phone && sheetOn; // a phone with a robot card up
   const staleAge = (v: RobotView) => (v.r.last_seen ? ` · ${Math.round(ctx.now / 1000 - v.r.last_seen)} s` : "");
   order.forEach((v) => {
     const x = X(v.r.pose!.x), y = Y(v.r.pose!.y), mine = v.r.name === ui.sel;
     if (exception(v) && !editing) {
       // A segmented tag on a leader line: ◆ name | CAUSE. The largest text on the map.
       const tone = v.unconfirmed || v.key === "fault" ? "fault" : "warn";
-      const nameSize = at(27, 14), causeSize = at(22.5, 12); // a quarter smaller than 3.1.0 (36, 30); the minimums keep it readable on a tablet
+      // Two sizes, so a tag reads the same on screen (3.2): a window 1280 px or wider draws the map larger, so its tags
+      // are 28 / 22 / 44 map units (name, cause, height); a narrower one (a tablet) 36 / 28 / 56. Leader ends are shared.
+      const [nU, cU, hU] = ctx.wide ? [28, 22, 44] : [36, 28, 56];
+      const nameSize = at(nU, 14), causeSize = at(cU, 12);
       const name = `${v.unconfirmed ? "◆" : v.glyph} ${v.r.name}`;
       const cause = tagCause(v, ctx.now);
       const nw = name.length * 0.63 * nameSize + 0.9 * nameSize, cw = cause.length * 0.63 * causeSize + causeSize + 4; // mono 0.6 em plus letter-spacing
-      const w = nw + cw, h = nameSize * 1.5, gap = at(42, 20);
+      const w = nw + cw, h = Math.max(at(hU, 0), nameSize * 1.4), gap = at(42, 20);
       const inside = (q: Box) => ({ ...q, x: Math.min(Math.max(8, q.x), Math.max(8, mw - q.w - 8)), y: Math.min(Math.max(8, q.y), Math.max(8, visH - q.h - 8)) });
       const tries = [[x - nw / 2 - 6, y - gap - h], [x - nw / 2 - 6, y + gap], [x + gap, y - h / 2], [x - gap - w, y - h / 2]].map(([a, b]) => inside({ x: a, y: b, w, h }));
       const free = tries.find((q) => !hit(q));
@@ -468,7 +514,6 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
     });
   }
 
-  const scaleM = [1, 2, 5, 10, 20, 50].find((m) => m * sc >= 70) ?? 100;
   const emTone = refused ? (refused.text === GRAPH_CHANGED ? "warn" : "fault") : "ok";
   const justSaved = !editing && savedAt > 0 && ctx.now - savedAt < 6000;
   const em = refused && editing ? (refused.text === GRAPH_CHANGED
@@ -478,9 +523,10 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
       : { g: "◆", t: "Graph not saved", b: refused.text, a: "" })
     : justSaved ? { g: "✓", t: "Graph saved", b: models.some((r) => r.task.state === "active") ? "Orders already running keep their old route." : "New orders use the updated graph.", a: "" } : null;
   const robotNotice = !editing && state.notice?.action === "OPERATOR_STOP_ALL" ? state.notice.text : "";
-  const scaleBottom = drive && phone ? Math.round(mh - visH + 8) : sheetOn ? (ui.sheetH || 250) + 12 : send && !phone ? 104 : 12 + (editing ? 42 : 0) + (em ? 84 : 0);
+  const scaleBottom = drive && phone ? Math.round(mh - visH + 8) : phone && sheetOn ? (ui.sheetH || 250) + 12 : tabletSheet ? Math.round(mh - visH + 12)
+    : send && !phone ? 104 : 12 + (editing ? 42 : 0) + (em ? 84 : 0);
   const cover: CSSProperties = { opacity: focus ? 0.6 : 1 };
-  const confirmStyle: CSSProperties = phone && sel ? { top: 12 } : { bottom: 12 };
+  const confirmStyle: CSSProperties = ui.sheet && sel ? { top: 12 } : { bottom: 12 }; // clear of the sheet
   const picking = send?.step === "pick";
   const pickVda = picking && sel?.protocol === "vda5050";
 
@@ -583,13 +629,14 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
         const r = v.r, mine = r.name === ui.sel;
         const dimmed = focus && !mine;
         const inner = v.key === "offline" ? "⊘" : v.paused ? "❚❚" : v.driven ? "◎" : "";
+        // Tapping the selected robot again closes its card (3.2), like the card's ×.
         return (
-          <button key={r.id} type="button" className={`marker ${editing || send ? "is-inert" : ""}`} data-robot={r.name} data-marker={v.key} aria-label={r.name}
-            style={{ left: X(r.pose!.x), top: Y(r.pose!.y), opacity: dimmed ? 0.45 : v.key === "stale" || v.key === "waiting" ? 0.8 : v.key === "offline" ? 0.75 : 1, zIndex: mine ? 4 : 2 }}
-            onPointerDown={stopEv} onPointerUp={stopEv} onClick={() => ui.select(r.name)}>
-            <Marker kind={v.key} selected={mine} unconfirmed={v.unconfirmed} outline={r.off_graph != null} w={fpW} heading={(-r.pose!.theta * 180) / Math.PI} />
+          <button key={r.id} type="button" className={`marker ${editing || send ? "is-inert" : ""}`} data-robot={r.name} data-marker={v.key} data-mode={modeOf(r)} aria-label={r.name}
+            aria-pressed={mine} style={{ left: X(r.pose!.x), top: Y(r.pose!.y), opacity: dimmed ? 0.45 : v.key === "stale" || v.key === "waiting" ? 0.8 : v.key === "offline" ? 0.75 : 1, zIndex: mine ? 4 : 2 }}
+            onPointerDown={stopEv} onPointerUp={stopEv} onClick={() => ui.select(mine ? null : r.name)}
+            onPointerEnter={(e) => { if (e.pointerType === "mouse") setHover(r.name); }} onPointerLeave={() => setHover((h) => (h === r.name ? null : h))}>
+            <Marker kind={v.key} selected={mine} unconfirmed={v.unconfirmed} outline={r.off_graph != null} w={fpW} heading={(-r.pose!.theta * 180) / Math.PI} mode={modeOf(r)} />
             <span className="marker__inner">{inner}</span>
-            <span className="marker__mode" data-mode={modeOf(r)} data-testid="marker-mode">{MODE_LETTER[modeOf(r)]}</span>
           </button>
         );
       })}
@@ -633,36 +680,31 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
             {canEdit && <button type="button" data-testid="edit-graph" onClick={startEdit}>Edit graph</button>}
           </div>
           {keyOpen && (
-            <div className="mapkey" data-testid="key-panel">
-              {KEY.map((k) => (
-                <span key={k.label} className="mapkey__item">
-                  <span className="mapkey__mark"><Marker kind={k.kind} outline={k.outline} size={36} w={26} heading={-30} /><span className="marker__inner">{k.inner}</span></span>
-                  {k.label}
-                </span>
-              ))}
-              {(["listen", "control"] as const).map((m) => (
-                <span key={m} className="mapkey__item">
-                  <span className="mapkey__mark"><span className="marker__mode" style={{ position: "static" }} data-mode={m}>{MODE_LETTER[m]}</span></span>
-                  {m === "listen" ? "Listen: another system controls it" : "Control: Styri may command it"}
-                </span>
+            <div className="mapkey" role="dialog" aria-label="Map key" data-testid="key-panel">
+              <div className="mapkey__head">
+                <span className="microlabel">Key</span>
+                <button type="button" className="btn-x" aria-label="Close key" onClick={() => setKeyOpen(false)}>×</button>
+              </div>
+              <label className="mapkey__names" data-testid="key-names">
+                <span className="mapkey__text"><span className="mapkey__title">Names</span><span className="mapkey__desc">Every robot's name on the map. Off: only robots that need attention, and the one you tap or point at.</span></span>
+                <input type="checkbox" role="switch" className="switch" checked={mode === "all"} onChange={(e) => pickMode(e.target.checked ? "all" : "exceptions")} />
+              </label>
+              {KEY.map(({ title, text, mark: { inner, ...mark } }) => (
+                <div key={title} className="mapkey__item" data-key={title}>
+                  <span className="mapkey__mark">
+                    <svg width={44} height={30} viewBox="-22 -15 44 30" aria-hidden="true"><g transform="translate(5 0)"><Footprint {...mark} w={mark.selected ? 16 : 24} /></g></svg>
+                    {inner && <span className="marker__inner" style={{ left: 10 }}>{inner}</span>}
+                  </span>
+                  <span className="mapkey__text"><span className="mapkey__title">{title}</span><span className="mapkey__desc">{text}</span></span>
+                </div>
               ))}
               {elsewhere > 0 && (
-                <span className="mapkey__item" data-testid="key-other-map">
-                  <span className="mapkey__mark" />
-                  {elsewhere} {elsewhere === 1 ? "robot" : "robots"} on another map: not drawn, see Fleet
-                </span>
+                <button type="button" className="mapkey__other" data-testid="key-other-map" onClick={() => ctx.go("fleet")}>
+                  <span className="mono">{elsewhere}</span> {elsewhere === 1 ? "robot" : "robots"} on another map: not drawn, see Fleet
+                </button>
               )}
             </div>
           )}
-        </div>
-      )}
-      {!editing && !send && !(phone && (drive || sheetOn)) && (
-        <div className="mapmode" onPointerDown={stopEv} onPointerUp={stopEv}>
-          <div className="segment" role="group" aria-label="Robots on the map" data-testid="map-mode">
-            {(["exceptions", "all"] as const).map((m) => (
-              <button key={m} type="button" aria-pressed={mode === m} className={mode === m ? "is-on" : ""} data-map-mode={m} onClick={() => pickMode(m)}>{m === "all" ? "All robots" : "Needs attention"}</button>
-            ))}
-          </div>
         </div>
       )}
       {!sel && !editing && !send && !phone && <span className="maphint--corner">Tap a robot for its card</span>}
@@ -672,10 +714,13 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
       {off > 0 && (
         <button type="button" className="mapchip" data-testid="off-screen" onPointerDown={stopEv} onPointerUp={stopEv} onClick={() => { setZoom(1); setPan([0, 0]); setFitAll(true); }}>{off} robot{off > 1 ? "s" : ""} off-screen · Fit all</button>
       )}
-      <div className="mapscale" style={{ bottom: scaleBottom }}>
-        <span className="mono">{scaleM} m</span>
-        <span className="mapscale__bar" style={{ width: Math.round(scaleM * sc) }} />
-      </div>
+      {/* The strip over a phone's open drawer is too short for the scale beside the robot's tag and Center on robot. */}
+      {!sheetOpen && (
+        <div className="mapscale" style={{ bottom: scaleBottom }}>
+          <span className="mono">{scaleM} m</span>
+          <span className="mapscale__bar" style={{ width: Math.round(scaleM * sc) }} />
+        </div>
+      )}
 
       {send && sel && (
         <div className="confirm" style={confirmStyle} onPointerDown={stopEv} onPointerUp={stopEv}>
@@ -687,6 +732,25 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
               </div>
               {send.stops?.length ? <button type="button" className="btn-outline" onClick={backStop}>Back</button> : null}
               <button type="button" className="btn-outline" onClick={() => ui.setSend(null)}>Cancel</button>
+            </>
+          ) : replaceAsk && runBy ? (
+            // Another system runs this robot: the 3.1.1 Control confirmation pattern. The sentence is the question; the
+            // safe button is outlined, the decision is ink (not red: it's a decision, not a stop).
+            <>
+              <div className="confirm__text" data-testid="replace-warning">
+                <span className="confirm__kicker confirm__kicker--ask">▲ Send {sel.name} to {send.stops?.length ? [...send.stops, send].map((s) => s.dest).join(" → ") : send.dest}{send.via ? ` · ${send.via}` : ""}</span>
+                <span className="confirm__ask" data-testid="replace-conflict" data-run-by={runBy}>
+                  <span className="keepcase">{sel.name}</span> is run by {runBy}. Replacing its order cancels that system's order. Replace anyway?
+                </span>
+                <span className="confirm__order" data-testid="replace-current">
+                  <span className="microlabel">Its order now</span>
+                  <span>→ {destOf(sel, site)}{curProg ? <span className="mono small text-2"> · {curProg.done}/{curProg.total} nodes</span> : null}</span>
+                </span>
+              </div>
+              <div className="confirm__btns">
+                <button type="button" className="btn-outline btn-outline--tall" onClick={() => { ui.setSend(null); setReplaceAsk(false); }}>Cancel</button>
+                <button type="button" className="btn-solid btn-solid--tall" data-testid="replace-yes" onClick={doSend}>Replace order</button>
+              </div>
             </>
           ) : (
             <>
@@ -710,9 +774,9 @@ function MapPane({ ctx }: { ctx: PanelContext }) {
                 {busy && <span className="small text-1" data-testid="send-replaces">{sel.name} has a goal running: this replaces it.</span>}
               </div>
               <div className="confirm__btns">
-                <button type="button" className="btn-outline btn-outline--tall" onClick={() => ui.setSend(null)}>Cancel</button>
+                <button type="button" className="btn-outline btn-outline--tall" onClick={() => { ui.setSend(null); setReplaceAsk(false); }}>Cancel</button>
                 {(send.stops?.length ?? 0) < 9 && <button type="button" className="btn-outline btn-outline--tall" data-testid="send-add-stop" onClick={addStop}>+ Stop</button>}
-                <button type="button" className="btn-send" data-testid="send-goal" onClick={doSend}>{busy ? "Replace" : "Send"}</button>
+                <button type="button" className="btn-send" data-testid="send-goal" onClick={runBy ? () => setReplaceAsk(true) : doSend}>{busy ? "Replace" : "Send"}</button>
               </div>
             </>
           )}

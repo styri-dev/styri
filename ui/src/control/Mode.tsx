@@ -5,6 +5,9 @@ export const MODE_WORD = { listen: "Listen", control: "Control" } as const;
 export const MODE_LETTER = { listen: "L", control: "C" } as const;
 export const LISTEN_NOTE = "Listen: another system gives this robot its orders. Styri sends it nothing, on any path; use that system or the robot's own controls to stop it.";
 
+/** The same note for one robot: a paused one says first that the pause isn't Styri's. */
+export const listenNote = (r: RobotModel) => (r.paused ? `Paused by the system that controls it, not from Styri. ${LISTEN_NOTE}` : LISTEN_NOTE);
+
 export const modeOf = (r: RobotModel) => r.control_mode ?? "listen";
 
 /** "Run by": a label only. Styri for a robot in control, whatever the label says; in listen the label, or Not set.
@@ -31,3 +34,10 @@ export function ModeBadge({ r, size }: { r: RobotModel; size?: "sm" | "grid" }) 
 export function OtherMap({ r }: { r: RobotModel }) {
   return r.other_map ? <span className="xsmall text-2 ellipsis" data-testid="other-map">On another map: <span className="mono">{r.other_map}</span></span> : null;
 }
+
+/** The system a robot's Run by label names, if it isn't Styri. Switching that robot to control, or replacing its
+ * order, asks with its name. */
+export const otherSystem = (runBy?: string | null) => {
+  const t = (runBy ?? "").trim();
+  return t && t.toLowerCase() !== "styri" ? t : "";
+};

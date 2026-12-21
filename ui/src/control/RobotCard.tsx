@@ -1,12 +1,14 @@
-import { type Ref, useRef } from "react";
+import { type ReactNode, type Ref, useCallback, useRef } from "react";
 import type { PanelContext } from "../App";
 import { clock } from "../format";
-import { destOf, HARDWARE_STOP, progressOf, PROTOCOL, type RobotView, stopOnly, verbOf } from "../view";
+import { auditView, destOf, HARDWARE_STOP, progressOf, PROTOCOL, type RobotView, stopOnly, verbOf } from "../view";
 import { Spinner } from "./Header";
+import { DriveMap } from "./DriveMap";
 import { Joystick } from "./Joystick";
-import { LISTEN_NOTE, ModeBadge, modeOf, OtherMap } from "./Mode";
+import { useKeepScroll } from "./keepScroll";
+import { listenNote, ModeBadge, modeOf, OtherMap } from "./Mode";
 
-const NOTICE_MS = 8000; // a refusal says its piece, then the card's own line comes back
+export const NOTICE_MS = 8000; // a refusal says its piece, then the card's own line comes back
 const MAY_NOT_REACH = "It may not reach the robot. Use its own stop button.";
 const signed = (v: number) => (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(2);
 
@@ -28,7 +30,7 @@ function actionsFor(v: RobotView, ctx: PanelContext, where: "map" | "detail") {
   if (!access.control || disc) { /* the stop block says it all */ }
   else if (modeOf(r) === "listen") {
     // Another system gives this robot its orders: no stop, send, pause or drive here. The bridge refuses them too.
-    line = r.paused ? `Paused by the system that controls it, not from Styri. ${LISTEN_NOTE}` : LISTEN_NOTE;
+    line = listenNote(r);
   }
   else if (blocked) { /* the stop block says it all */ }
   else if (stopOnly(r)) line = "No speed feedback configured: this robot only has Operator stop.";
@@ -61,7 +63,15 @@ function actionsFor(v: RobotView, ctx: PanelContext, where: "map" | "detail") {
     if (main === "details") main = null;
   }
   if (ui.send) { main = null; sec = []; line = ""; }
-  return { main, sec, line, canDrive: canDrive && !off, off };
+  // A Control ROS 2 robot that can be driven, but not right now: Drive still shows, greyed, with the reason.
+  const drivable = access.command && !disc && ros && c.can_teleop && modeOf(r) === "control" && !v.driven && !stopOnly(r) && !r.unsupported;
+  const driveWhy = !drivable || canDrive || ui.send ? ""
+    : r.stop || blocked ? "Drive isn't available while it's stopped."
+    : hasTask ? "Drive isn't available during a task. Cancel the task first."
+    : r.paused ? "Drive isn't available while it's paused."
+    : v.key === "fault" ? "Drive isn't available while it's in fault."
+    : "Drive isn't available while there's no data from it.";
+  return { main, sec, line, canDrive: canDrive && !off, off, driveWhy };
 }
 
 export function TaskPanel({ ctx, v }: { ctx: PanelContext; v: RobotView }) {
@@ -132,15 +142,24 @@ export function CauseTease({ ctx }: { ctx: PanelContext }) {
   );
 }
 
-export function RobotCard({ ctx, v, where, ref }: { ctx: PanelContext; v: RobotView; where: "map" | "detail"; ref?: Ref<HTMLElement> }) {
+/** R4: the robot's last command, under its task on the robot page. */
+function LastCommand({ ctx, v }: { ctx: PanelContext; v: RobotView }) {
+  const a = [...ctx.state.audit].reverse().find((x) => x.robot === v.r.id && !(x.command === "TELEOP" && (x.payload as any)?.event === "start"));
+  if (!a) return null;
+  const { verb } = auditView(a, ctx.state.hello?.site);
+  return <span className="card__last mono xsmall text-3" data-testid="last-command">Last command · {verb} · {a.user} · {clock(new Date(a.time)).slice(0, 5)}</span>;
+}
+
+export function RobotCard({ ctx, v, where, ref, stats }: { ctx: PanelContext; v: RobotView; where: "map" | "detail"; ref?: Ref<HTMLElement>; stats?: ReactNode }) {
   const { access, disc, phone, ui, state, plugin } = ctx;
   const r = v.r;
-  const { main, sec: secondary, line, canDrive, off } = actionsFor(v, ctx, where);
+  const { main, sec: secondary, line, canDrive, off, driveWhy } = actionsFor(v, ctx, where);
   const listen = modeOf(r) === "listen";
   const drive = ui.drive && canDrive;
   const driveHere = drive && where === "detail"; // the pad is on the robot's page
   const driveAway = drive && where === "map"; // on the map: the driving state, and a way back to the pad
   const collapsed = phone && !drive && (where === "detail" || !ui.sheetOpen);
+  const phoneDrive = collapsed && where === "detail"; // B11: the phone robot page keeps Drive
   const stopHere = access.stop && r.capabilities.can_stop && !listen;
   const notice = state.notice && state.notice.robot === r.id && ctx.now - state.notice.at < NOTICE_MS ? state.notice.text : "";
   const shownLine = notice || line;
@@ -167,6 +186,13 @@ export function RobotCard({ ctx, v, where, ref }: { ctx: PanelContext; v: RobotV
     : v.unconfirmed ? "Tap to retry" : st === "cant_confirm" ? "Stop sent · can't confirm: no speed feedback configured" : "";
   const stopTone = st === "stopped" ? "text-1" : v.unconfirmed ? "fault" : "text-2";
   const swipe = useRef<number | null>(null);
+  const box = useRef<HTMLElement | null>(null);
+  const setBox = useCallback((el: HTMLElement | null) => {
+    box.current = el;
+    if (typeof ref === "function") ref(el);
+    else if (ref) ref.current = el;
+  }, [ref]);
+  useKeepScroll(box, `${r.id} ${collapsed} ${driveHere}`);
   const showReason = where === "map" && !collapsed && !driveHere && (v.key !== "ok" || r.off_graph != null) && !!v.reason;
   const showTask = where === "map" && !collapsed && !drive && !(v.unconfirmed && !r.task.route.length && v.t1 === "Operator stop");
   const showVitals = where === "map" && !collapsed && !drive;
@@ -178,10 +204,12 @@ export function RobotCard({ ctx, v, where, ref }: { ctx: PanelContext; v: RobotV
   // A Listen robot's note goes at the foot of the card: there's nothing to press.
   const noteAtFoot = listen && !notice && where === "map" && !collapsed;
   const lineInMain = shownLine && !noteAtFoot && !driveAway;
-  const cardClass = `card card--${where} ${phone ? "card--sheet" : ""} ${v.unconfirmed ? "is-stop-failed" : ""} ${driveHere ? "is-driving" : ""} ${driveHere && phone ? "card--drive" : ""}`;
+  // A sheet from the bottom: on a phone everywhere, as before; on the map also on a portrait tablet (3.2, ui.sheet).
+  const sheet = phone || (where === "map" && ui.sheet);
+  const cardClass = `card card--${where} ${sheet ? "card--sheet" : ""} ${v.unconfirmed ? "is-stop-failed" : ""} ${driveHere ? "is-driving" : ""} ${driveHere && phone ? "card--drive" : ""}`;
   const real = r.velocity;
   return (
-    <aside ref={ref} className={cardClass} data-testid="control-drawer" aria-label={`Control ${r.name}`} data-collapsed={collapsed}>
+    <aside ref={setBox} className={cardClass} data-testid="control-drawer" aria-label={`Control ${r.name}`} data-collapsed={collapsed}>
       <div className={`card__in ${disc ? "is-frozen" : ""}`}>
         {phone && where === "map" && !drive && (
           <button type="button" className="card__grab" aria-label={collapsed ? "Show task and vitals" : "Show less"}
@@ -193,6 +221,23 @@ export function RobotCard({ ctx, v, where, ref }: { ctx: PanelContext; v: RobotV
               if (Math.abs(moved) > 24) { e.preventDefault(); ui.setSheetOpen(moved < 0); }
             }}><span /></button>
         )}
+        {phone && driveHere && (
+          <div className="drivebar" data-testid="drive-bar"
+            onPointerDown={(e) => {
+              swipe.current = e.clientY;
+              // Keep the swipe when the finger leaves the bar; a tap on Done stays the button's.
+              if (!(e.target as Element).closest("button")) e.currentTarget.setPointerCapture(e.pointerId);
+            }}
+            onPointerUp={(e) => {
+              const moved = swipe.current == null ? 0 : e.clientY - swipe.current;
+              swipe.current = null;
+              if (moved > 24) ui.doneDriving(); // down, as the map's drawer closes
+            }}>
+            <span className="drivebar__grab" aria-hidden="true" />
+            <button type="button" className="drivebar__done" data-testid="drive-done" onClick={() => ui.doneDriving()}>Done</button>
+          </div>
+        )}
+        {!phone && sheet && <span className="card__grab card__grab--static" aria-hidden="true"><span /></span>}
         {where === "map" && (
           <div className="card__head c-head">
             <div className="card__row">
@@ -244,21 +289,35 @@ export function RobotCard({ ctx, v, where, ref }: { ctx: PanelContext; v: RobotV
           )}
           {driveHere && (
             <>
-              <Joystick robot={r} send={ctx.send} phone={phone} />
-              <button type="button" className="btn-done" onClick={() => ui.setDrive(false)}>Done driving</button>
+              <Joystick robot={r} send={ctx.send} phone={phone} map={r.pose && !r.other_map && ctx.hasMap ? <DriveMap ctx={ctx} r={r} /> : undefined} />
+              {!phone && <button type="button" className="btn-done" data-testid="drive-done" onClick={() => ui.doneDriving()}>Done driving</button>}
             </>
           )}
           {!drive && main && <button type="button" className="btn-main" disabled={off} onClick={() => act(main)}>{LABEL[main]}</button>}
           {!drive && lineInMain && !(collapsed && !main && !listen) && (
             <span className={`card__line ${notice && !quiet ? "text-1 strong" : "text-2"}`} data-testid={notice ? "notice" : "card-line"}>{shownLine}</span>
           )}
-          {!drive && !collapsed && secondary.length > 0 && (
-            <div className="card__sec" style={{ gridTemplateColumns: `repeat(${secondary.length},minmax(0,1fr))` }}>
-              {secondary.map((k) => <button key={k} type="button" className="btn-sec" disabled={off} onClick={() => act(k)}>{LABEL[k]}</button>)}
+          {!drive && (!collapsed || phoneDrive) && driveWhy && (
+            <div className="card__nodrive" data-testid="drive-unavailable">
+              <button type="button" className="btn-sec" disabled aria-describedby={`nodrive-${r.name}`}>Drive</button>
+              <span id={`nodrive-${r.name}`} className="card__nodrivewhy">{driveWhy}</span>
             </div>
           )}
+          {!drive && (collapsed ? (phoneDrive ? secondary.filter((k) => k === "drive") : []) : secondary).length > 0 && (() => {
+            const keys = collapsed ? secondary.filter((k) => k === "drive") : secondary;
+            return (
+              <div className="card__sec" style={{ gridTemplateColumns: `repeat(${keys.length},minmax(0,1fr))` }}>
+                {keys.map((k) => <button key={k} type="button" className="btn-sec" disabled={off} data-testid={k === "drive" ? "drive-open" : undefined} onClick={() => act(k)}>{LABEL[k]}</button>)}
+              </div>
+            );
+          })()}
         </div>
-        {where === "detail" && !phone && !driveHere && <div className="card__task"><TaskPanel ctx={ctx} v={v} /></div>}
+        {where === "detail" && !phone && !driveHere && (
+          <div className="card__body">
+            <div className="card__task"><TaskPanel ctx={ctx} v={v} />{ctx.access.loggedIn && <LastCommand ctx={ctx} v={v} />}</div>
+            {stats && <div className="card__stats">{stats}</div>}
+          </div>
+        )}
         {(showTask || showVitals) && (
           <div className="c-side">
             {showTask && (

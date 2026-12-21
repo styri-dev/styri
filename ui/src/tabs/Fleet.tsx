@@ -4,7 +4,7 @@ import { Spinner } from "../control/Header";
 import { ModeBadge, MODE_WORD, modeOf, OtherMap, RUN_BY_CONFLICT_NOTE, RUN_BY_NOT_SET, runByShown } from "../control/Mode";
 import { TaskLine } from "../control/RobotCard";
 import { FleetFilter, NoneShown, useFiltered } from "../control/FleetFilter";
-import { PROTOCOL, type RobotView } from "../view";
+import { PROTOCOL, type RobotView, verbOf } from "../view";
 
 /** Paused, and by whom when Styri knows: a robot in Listen was paused by the system that controls it. */
 const Paused = ({ v, sm }: { v: RobotView; sm?: boolean }) => <span className={`chip-paused ${sm ? "chip-paused--sm" : ""}`} title={v.pausedText?.long} data-testid="paused">❚❚ Paused</span>;
@@ -12,51 +12,62 @@ const Paused = ({ v, sm }: { v: RobotView; sm?: boolean }) => <span className={`
 /** A verdict word longer than WARNING (UNSUPPORTED) is set smaller, so it still fits its tile. */
 const fit = (size: number, word: string) => (word.length > 7 ? Math.round((size * 7) / word.length) : size);
 
-/** 1–3 robots: tiles fill the screen, one column each. */
-function BigTile({ v, one, ctx, verdictSize }: { v: RobotView; one: boolean; ctx: PanelContext; verdictSize: number }) {
+/** The last command Styri sent this robot, in a few words, and how far it got. */
+function lastCommand(v: RobotView, ctx: PanelContext): { text: string; status: string; tone: string } | null {
+  const c = v.r.command;
+  if (!c) return null;
+  const tk = v.tk;
+  return { text: verbOf(c.action, c.node, ctx.state.hello?.site, c.point ? "point" : undefined), status: tk ? `${tk.glyph ? `${tk.glyph} ` : ""}${tk.label}` : "", tone: tk?.tone ?? "text-3" };
+}
+
+/** 1–3 robots (v4, 3.2): status first, then who runs it, its task, and three vitals. Equal heights in a row. */
+function BigTile({ v, one, ctx }: { v: RobotView; one: boolean; ctx: PanelContext }) {
   const r = v.r;
+  const bat = Number.parseFloat(String(v.battery));
+  const maker = [r.vendor, r.model].filter(Boolean).join(" ");
+  const last = lastCommand(v, ctx);
   return (
     <div className={`ftile ftile--big tile-v-${v.key} ${v.unconfirmed ? "is-stop-failed" : ""} ${one ? "ftile--one" : ""}`} role="button" tabIndex={0}
       data-robot={r.name} data-health={v.health} data-task={r.task.state} onClick={() => ctx.openMap(r.name)}
       onKeyDown={(e) => e.key === "Enter" && ctx.openMap(r.name)}>
-      <div className="ftile__head">
-        <div className="ftile__id"><span className="ftile__name mono">{r.name}</span>{v.paused && <Paused v={v} />}</div>
+      <div className="bt__status">
+        <span className={`bt__verdict v-${v.unconfirmed ? "fault" : v.key} ${v.dim ? "is-dim" : ""}`} data-testid="tile-verdict"
+          style={v.word.length > 7 ? { fontSize: fit(32, v.word) } : undefined}><span className="mono">{v.glyph}</span>{v.word}</span>
+        {v.hasReason && <span className={`bt__reason v-${v.unconfirmed ? "fault" : v.key}`}>{v.shownReason}</span>}
+        {!v.hasReason && v.key === "ok" && !v.paused && <span className="bt__reason text-2">Running normally</span>}
+        {v.pauseNote && <span className="xsmall text-2" data-testid="paused-note">❚❚ {v.pauseNote}</span>}
         {v.fresh && <span className={`ftile__fresh ${ctx.disc ? "text-1" : "text-3"}`} data-testid="fresh">{v.fresh}</span>}
-        <div className="ftile__tags">
-          <span className="badge-protocol" data-protocol={r.protocol}>{PROTOCOL[r.protocol]}</span>
-          <ModeBadge r={r} />
-          <span className="badge-runby" data-testid="big-run-by">Run by {runByShown(r)}</span>
+      </div>
+      <div className="bt__who">
+        <div className="bt__id"><span className="bt__name mono">{r.name}</span>{v.paused && <Paused v={v} sm />}</div>
+        <div className="bt__meta">
+          <ModeBadge r={r} size="grid" />
+          <span className="bt__runby" data-testid="big-run-by">Run by <b>{runByShown(r)}</b></span>
+          <span className="bt__model">· {maker ? `${maker} · ` : ""}<span className="badge-protocol badge-protocol--plain" data-protocol={r.protocol}>{PROTOCOL[r.protocol]}</span></span>
+        </div>
+        <div className={`ftile__task ${v.dim ? "is-dim" : ""}`}>
+          <span className="bt__t1">{v.t1}</span>
+          <TaskLine v={v} size="grid" />
+        </div>
+        {r.other_map && <div className="ftile__othermap"><OtherMap r={r} /></div>}
+      </div>
+      <div className={`bt__vitals ${v.dim ? "is-dim" : ""}`}>
+        <div className="bt__vital">
+          <span className="microlabel microlabel--sm">Speed</span>
+          <span className="bt__vnum">{v.speed}<span className="unit"> m/s</span></span>
+        </div>
+        <div className="bt__vital" data-testid="big-last-command">
+          <span className="microlabel microlabel--sm">Last command</span>
+          <span className="bt__vtext ellipsis" title={last?.text}>{last?.text ?? "None yet"}</span>
+          {last?.status && <span className={`mono xsmall tone-${last.tone}`}>{last.status}</span>}
         </div>
       </div>
-      {r.other_map && <div className="ftile__othermap"><OtherMap r={r} /></div>}
-      <div className="ftile__body">
-        <div className="ftile__left">
-          <span className={`ftile__verdict v-${v.key} ${v.dim ? "is-dim" : ""}`} style={{ fontSize: fit(verdictSize, v.word) }}><span className="mono">{v.glyph}</span>{v.word}</span>
-          {v.hasReason && <span className={`ftile__reason ${v.unconfirmed ? "tone-fault strong" : ""}`}>{v.shownReason}</span>}
-          {v.pauseNote && <span className="xsmall text-2" data-testid="paused-note">❚❚ {v.pauseNote}</span>}
-          <div className={`ftile__task ${v.dim ? "is-dim" : ""}`}>
-            <span className="ftile__t1">{v.t1}</span>
-            <TaskLine v={v} size="big" />
-          </div>
+      <div className={`bt__bat ${v.dim ? "is-dim" : ""}`}>
+        <div className="bt__batrow">
+          <span className="microlabel microlabel--sm">Battery</span>
+          <span className={`bt__batnum ${v.batteryLow ? "tone-warn" : ""}`} data-testid="battery">{v.battery}<span className="ftile__pct"> %</span></span>
         </div>
-        <div className="ftile__right">
-          <div className={`ftile__vitals ${v.dim ? "is-dim" : ""}`}>
-            {v.vitals.map((x) => (
-              <div key={x.label}>
-                <span className="microlabel microlabel--sm ellipsis">{x.label}</span>
-                <span className={`ftile__vnum ${x.warn ? "tone-warn" : ""}`}>{x.value}<span className="unit"> {x.unit}</span></span>
-              </div>
-            ))}
-          </div>
-          <div className="spacer" />
-          {/\d/.test(String(v.battery)) && (
-            <div className={`ftile__bat ${v.dim ? "is-dim" : ""}`}>
-              <span className="microlabel microlabel--lg">BATTERY</span>
-              <span className={`ftile__batnum ${v.batteryLow ? "tone-warn" : ""} ${String(v.battery).length > 2 ? "is-full" : ""}`} data-testid="battery">{v.battery}</span>
-              <span className="ftile__pct">%</span>
-            </div>
-          )}
-        </div>
+        <div className={`ftile__bar bt__bar ${v.batteryLow ? "is-low" : ""}`}><div style={{ width: `${Number.isFinite(bat) ? Math.max(0, Math.min(100, bat)) : 0}%` }} /></div>
       </div>
     </div>
   );
@@ -170,21 +181,23 @@ function CapRow({ ctx }: { ctx: PanelContext }) {
 
 function Wall({ ctx }: { ctx: PanelContext }) {
   const n = ctx.robots.length;
+  const across = Math.max(1, Math.min(n, ctx.width >= 1100 ? 4 : ctx.width >= 640 ? 2 : 1));
   return (
-    <div className="wall" data-testid="wall" style={{ gridTemplateColumns: n <= 3 ? `repeat(${Math.max(1, n)},minmax(0,1fr))` : "repeat(auto-fit,minmax(400px,1fr))" }}>
+    <div className="wall" data-testid="wall" style={{ ["--wall-n" as string]: across, ["--wall-rows" as string]: Math.ceil(n / across) }}>
       {ctx.robots.map((v) => (
         <div key={v.r.name} className={`walltile tile-v-${v.key} ${v.unconfirmed ? "is-stop-failed" : ""}`}>
+          <div className="walltile__in">
           <div className="walltile__head">
             <span className="walltile__id"><span className="mono">{v.r.name}</span>{v.paused && <span className="walltile__paused" title={v.pausedText?.long} data-testid="paused">❚❚ Paused</span>}</span>
             {v.fresh && <span className="mono walltile__fresh">{v.fresh}</span>}
           </div>
-          <span className={`walltile__verdict v-${v.key} ${v.dim ? "is-dim" : ""}`} style={v.word.length > 7 ? { fontSize: fit(80, v.word) } : undefined}><span className="mono">{v.glyph}</span>{v.word}</span>
+          <span className={`walltile__verdict v-${v.key} ${v.dim ? "is-dim" : ""}`} style={v.word.length > 7 ? { ["--fit" as string]: 7 / v.word.length } : undefined}><span className="mono">{v.glyph}</span>{v.word}</span>
           {v.hasReason && <span className="walltile__reason">{v.shownReason}</span>}
-          <div className="spacer" />
           <div className={`walltile__bat ${v.dim ? "is-dim" : ""}`}>
             <span className="microlabel">BATTERY</span>
             <span className={`mono walltile__num ${v.batteryLow ? "tone-warn" : ""}`}>{v.battery}</span>
             <span className="mono walltile__pct">%</span>
+          </div>
           </div>
         </div>
       ))}
@@ -193,7 +206,7 @@ function Wall({ ctx }: { ctx: PanelContext }) {
 }
 
 export function Fleet({ ctx }: { ctx: PanelContext }) {
-  const { phone, width, wall, plugin } = ctx;
+  const { phone, wall, plugin } = ctx;
   const [picked, setPicked] = useState<"grid" | "list" | null>(null);
   const robots = useFiltered(ctx);
   if (wall) return <Wall ctx={ctx} />;
@@ -222,19 +235,21 @@ export function Fleet({ ctx }: { ctx: PanelContext }) {
           </span>
           <div className="fleet__count"><span className="microlabel">FLEET · {count}</span><span className="mono xsmall text-3">{license}</span></div>
         </div>
-        {n > 3 && (
-          <div className="segment" role="group" aria-label="Fleet layout">
-            {(["grid", "list"] as const).map((m) => (
-              <button key={m} type="button" aria-pressed={mode === m} className={mode === m ? "is-on" : ""} onClick={() => setPicked(m)}>{m === "grid" ? "Grid" : "List"}</button>
-            ))}
-          </div>
-        )}
       </div>
-      {n > 1 && <FleetFilter ctx={ctx} />}
+      {n > 1 && <FleetFilter ctx={ctx} view={n > 3 ? (icons) => (
+        <div className={`segment ${icons ? "segment--icons" : ""}`} role="group" aria-label="Fleet layout">
+          {(["grid", "list"] as const).map((m) => (
+            <button key={m} type="button" aria-pressed={mode === m} className={mode === m ? "is-on" : ""} onClick={() => setPicked(m)}
+              aria-label={m === "grid" ? "Grid" : "List"} title={m === "grid" ? "Grid" : "List"}>
+              {icons ? <span aria-hidden="true">{m === "grid" ? "▦" : "☰"}</span> : m === "grid" ? "Grid" : "List"}
+            </button>
+          ))}
+        </div>
+      ) : undefined} />}
       {robots.length === 0 && n > 0 && <NoneShown />}
       {big && (
-        <div className="fleet__big" style={{ gridTemplateColumns: `repeat(${Math.max(1, robots.length)},minmax(0,1fr))` }}>
-          {robots.map((v) => <BigTile key={v.r.name} v={v} ctx={ctx} one={n === 1} verdictSize={n >= 3 && width < 1200 ? 50 : 64} />)}
+        <div className="fleet__big" style={{ ["--big-n" as string]: Math.max(1, robots.length) }}>
+          {robots.map((v) => <BigTile key={v.r.name} v={v} ctx={ctx} one={n === 1} />)}
         </div>
       )}
       {!big && !rows && <div className="fleet__grid">{robots.map((v) => <GridTile key={v.r.name} v={v} ctx={ctx} />)}</div>}
