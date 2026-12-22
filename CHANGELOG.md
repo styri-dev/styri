@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.2.0-rc.2 (release candidate, from the v3 branch; 3.1.1 stays the default until 3.2 is final)
+
+3.2.0-rc.1 with one change to the image. Everything below, from 3.2.0-rc.1, is in 3.2.0-rc.2.
+
+- **Less memory after many sign-ins.** Each password check uses 16 MiB for a moment, and each worker thread kept
+  its own copy, so memory rose in 16 MiB steps to about 200 MiB (in 3.1.1 too). The image now sets
+  `MALLOC_ARENA_MAX=1`, one memory pool shared by all threads: about 80 MiB after sign-ins one at a time.
+  Many at the same instant still take it higher (162 MiB with eight at once). Speed and CPU use measured the same.
+
 ## 3.2.0-rc.1 (release candidate, from the v3 branch; 3.1.1 stays the default until 3.2 is final)
 
 What a command does is unchanged: the same commands, roles, timeouts, stop steps and Listen rules. One

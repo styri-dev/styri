@@ -50,10 +50,13 @@ USER 10001
 # UDP only: with host networking but no shared /dev/shm, Fast DDS's
 # shared-memory transport would discover the robot's nodes and then receive
 # nothing.
+# One memory pool for all threads: with glibc's default, each worker thread that
+# checks a password keeps its 16 MiB for good, up to about 200 MiB in all.
 ENV STYRI_AUDIT_DB=/var/lib/styri/audit.db \
     STYRI_UI_DIR=/opt/styri/ui \
     ROS_LOG_DIR=/tmp/ros-logs \
     FASTDDS_BUILTIN_TRANSPORTS=UDPv4 \
+    MALLOC_ARENA_MAX=1 \
     PYTHONUNBUFFERED=1
 EXPOSE 8080
 HEALTHCHECK --interval=10s --timeout=3s \
