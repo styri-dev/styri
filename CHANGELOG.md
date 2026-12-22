@@ -2,12 +2,15 @@
 
 ## 3.2.0-rc.2 (release candidate, from the v3 branch; 3.1.1 stays the default until 3.2 is final)
 
-3.2.0-rc.1 with one change to the image. Everything below, from 3.2.0-rc.1, is in 3.2.0-rc.2.
+3.2.0-rc.1 with two changes. Everything below, from 3.2.0-rc.1, is in 3.2.0-rc.2.
 
+- **Signing in at the same moment as someone else.** Two sign-ins (or account changes) at the same instant wrote
+  the accounts file at once: one of them was disconnected and, rarely, the file could be damaged, and Styri then
+  wouldn't start. They now happen one at a time. In 3.1.1 and earlier too.
 - **Less memory after many sign-ins.** Each password check uses 16 MiB for a moment, and each worker thread kept
   its own copy, so memory rose in 16 MiB steps to about 200 MiB (in 3.1.1 too). The image now sets
-  `MALLOC_ARENA_MAX=1`, one memory pool shared by all threads: about 80 MiB after sign-ins one at a time.
-  Many at the same instant still take it higher (162 MiB with eight at once). Speed and CPU use measured the same.
+  `MALLOC_ARENA_MAX=1`, one memory pool shared by all threads, and checks run one at a time: it levels off at
+  about 95 MiB. CPU use measured the same.
 
 ## 3.2.0-rc.1 (release candidate, from the v3 branch; 3.1.1 stays the default until 3.2 is final)
 

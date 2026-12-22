@@ -1150,3 +1150,38 @@ def test_cancel_ends_a_route():
             await asyncio.sleep(0.05)
             assert [c[0] for c in sink.calls].count("goal") == 1 and not control.routes
     bridge(go)
+
+
+def test_sign_ins_and_account_changes_at_the_same_moment(tmp_path, monkeypatch):
+    """They run in worker threads and share users.json: none may fail, the file stays whole, and only one
+    password check (16 MiB each) runs at a time."""
+    from concurrent.futures import ThreadPoolExecutor
+    from styri_bridge.control import auth
+
+    path = tmp_path / "users.json"
+    accounts = Accounts(str(path), env={"STYRI_ADMIN_PASSWORD": PASSWORD})
+    names = [f"user{i}" for i in range(8)]
+    for name in names:
+        accounts.add(name, PASSWORD, "viewer")
+    running, most, real = [], [], auth.verify_password
+
+    def verify(password, encoded):
+        running.append(1)
+        most.append(len(running))
+        try:
+            return real(password, encoded)
+        finally:
+            running.pop()
+
+    monkeypatch.setattr(auth, "verify_password", verify)
+    with ThreadPoolExecutor(8) as pool:  # first sign-ins (each adds last_login, so the file's length changes), and changes
+        jobs = [pool.submit(accounts.check, "c", n, PASSWORD) for n in names * 6]
+        jobs += [pool.submit(accounts.set_role, n, "operator") for n in names]
+        jobs += [pool.submit(accounts.add, f"new{i}", PASSWORD, "viewer") for i in range(4)]
+        for job in jobs:
+            job.result()
+    saved = json.loads(path.read_text())["users"]
+    assert set(saved) == {"admin", *names, *(f"new{i}" for i in range(4))}
+    assert all(saved[n]["role"] == "operator" and saved[n]["last_login"] for n in names)
+    assert max(most) == 1
+    assert [p.name for p in tmp_path.iterdir()] == ["users.json"]
