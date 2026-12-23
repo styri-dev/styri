@@ -1,6 +1,10 @@
 # Changelog
 
-## 3.2.0-rc.2 (release candidate, from the v3 branch; 3.1.1 stays the default until 3.2 is final)
+## 3.2.0
+
+3.2.0-rc.2, released as is: only the version changed. Everything below, from 3.2.0-rc.2 and 3.2.0-rc.1, is in 3.2.0.
+
+## 3.2.0-rc.2 (release candidate; 3.1.1 stays the default until 3.2.0 is final)
 
 3.2.0-rc.1 with two changes. Everything below, from 3.2.0-rc.1, is in 3.2.0-rc.2.
 
@@ -12,7 +16,7 @@
   `MALLOC_ARENA_MAX=1`, one memory pool shared by all threads, and checks run one at a time: it levels off at
   about 95 MiB. CPU use measured the same.
 
-## 3.2.0-rc.1 (release candidate, from the v3 branch; 3.1.1 stays the default until 3.2 is final)
+## 3.2.0-rc.1 (release candidate; 3.1.1 stays the default until 3.2.0 is final)
 
 What a command does is unchanged: the same commands, roles, timeouts, stop steps and Listen rules. One
 question is new before Replace, marked **Changed**. Styri Pro's 3.2 (the incident report, the shift report
