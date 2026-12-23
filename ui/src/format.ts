@@ -17,11 +17,22 @@ export function shown(value: unknown, kind: string): string {
   return String(value);
 }
 
+const two = (n: number) => String(n).padStart(2, "0");
+
+/** This panel's date, "2026-12-22": the site's, never UTC's. */
+export const isoDay = (d: Date) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+
+/** This panel's date and time with its UTC offset, "2026-12-22T23:59:41-03:00", so a file read elsewhere can't be misread. */
+export function stamp(d: Date): string {
+  const east = -d.getTimezoneOffset(), m = Math.abs(east);
+  return `${isoDay(d)}T${clock(d)}${east < 0 ? "-" : "+"}${two(Math.floor(m / 60))}:${two(m % 60)}`;
+}
+
 /** Time for a log row: HH:MM:SS today, with the date for older rows. */
 export function eventTime(ts: number, now: number): string {
   const d = new Date(ts * 1000);
   const sameDay = new Date(now).toDateString() === d.toDateString();
-  return sameDay ? clock(d) : `${d.toISOString().slice(5, 10)} ${clock(d).slice(0, 5)}`;
+  return sameDay ? clock(d) : `${isoDay(d).slice(5)} ${clock(d).slice(0, 5)}`;
 }
 
 export function csv(rows: (string | number)[][]): string {

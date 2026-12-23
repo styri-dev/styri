@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { PanelContext } from "../App";
 import type { ActivityEvent } from "../bridge";
-import { clock, csv, download, eventTime } from "../format";
+import { clock, csv, download, eventTime, isoDay, stamp } from "../format";
 import { auditView, type CommandView } from "../view";
 import { Chain } from "./RobotPage";
 import { type FilterChip, Pick, Toolbar } from "../control/Toolbar";
@@ -104,9 +104,9 @@ export function Activity({ ctx }: { ctx: PanelContext }) {
     && (what === "all" || r.what === what) && (status === "all" || isProblem(r)));
   const uniq = (key: (r: Row) => string) => [...new Set(rows.map(key))].filter((v) => v !== "—").sort().map((v): [string, string] => [v, v]);
   const exportCsv = () => {
-    const name = `styri-activity-${new Date(now).toISOString().slice(0, 10)}.csv`;
+    const name = `styri-activity-${isoDay(new Date(now))}.csv`;
     const events = state.events.filter((e) => shown.some((r) => r.key === `e${e.id}`));
-    download(name, csv([["timestamp", "type", "event", "source"], ...events.map((e) => [new Date(e.ts * 1000).toISOString(), e.kind, e.msg, e.source])]));
+    download(name, csv([["timestamp", "type", "event", "source"], ...events.map((e) => [stamp(new Date(e.ts * 1000)), e.kind, e.msg, e.source])]));
   };
   const toggle = (k: string) => setOpen({ ...open, [k]: !open[k] });
   const shade = (r: Row) => {
