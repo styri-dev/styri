@@ -30,7 +30,7 @@ after you buy, raises that.
      -v "$PWD/styri.yaml:/etc/styri/styri.yaml:ro" \
      -v "$PWD/license.json:/etc/styri/license.json:ro" \
      -v styri-data:/var/lib/styri \
-     ghcr.io/styri-dev/styri-pro:v2.0.1
+     ghcr.io/styri-dev/styri-pro:v3.2.0
    ```
 
    `/etc/styri/license.json` is where Styri looks. To keep the license
@@ -53,7 +53,7 @@ the site's machine (`uname -m`: `x86_64` is amd64, `aarch64` is arm64), then:
 
 ```bash
 sha256sum -c --ignore-missing SHA256SUMS.txt
-docker load < styri-pro-v2.0.1-linux-amd64.tar.gz
+docker load < styri-pro-v3.2.0-linux-amd64.tar.gz
 ```
 
 and run it as above. Air-gapped Kubernetes: the same releases have signed Zarf
