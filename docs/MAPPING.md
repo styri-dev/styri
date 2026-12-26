@@ -297,7 +297,7 @@ Each change is in the audit log (who, when, the old and the new mode) and is kep
 panel) every robot listens, whatever its `mode` says.
 
 **Run by.** An optional label per robot, `run_by:`, says what gives a listening robot its
-orders: `Fleet manager`, `FLOW+ Ctrl`, `Vendor software`. Free text, one line, up to 32
+orders: `Fleet manager`, `Vendor software`. Free text, one line, up to 32
 characters; the panel shows it as text, never as markup. The fleet list's **Run by** column and
 the line under Listen or control on a robot's page show **Styri** for a robot in control,
 whatever its label says, because Styri gives it its orders; a robot in listen shows its label, or
