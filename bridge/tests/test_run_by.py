@@ -19,7 +19,7 @@ from styri_bridge.model import LISTEN_ONLY, run_by_conflict, run_by_shown
 LABELLED = {**FILE, "robots": [
     {**FILE["robots"][0], "run_by": "Fleet manager"},  # in control: shown as Styri
     FILE["robots"][1],                                  # in listen, no label: Not set
-    {**FILE["robots"][2], "run_by": "  FLOW+ Ctrl "},   # in control
+    {**FILE["robots"][2], "run_by": "  Site Fleet Control "},   # in control
     {**FILE["robots"][3], "run_by": "Styri"},           # in listen, and labelled Styri: contradicts its mode
 ]}
 
@@ -59,7 +59,7 @@ def test_the_fleet_says_run_by_for_every_robot():
         robots = {r["name"]: r for r in server.fleet()["robots"]}
         assert {n: (r["run_by"], r["run_by_shown"], r["run_by_conflict"]) for n, r in robots.items()} == {
             "ros-ctl": ("Fleet manager", "Styri", False), "ros-listen": (None, "Not set", False),
-            "agv-ctl": ("FLOW+ Ctrl", "Styri", False), "agv-listen": ("Styri", "Styri", True)}
+            "agv-ctl": ("Site Fleet Control", "Styri", False), "agv-listen": ("Styri", "Styri", True)}
     bridge(go, data=LABELLED)
 
 

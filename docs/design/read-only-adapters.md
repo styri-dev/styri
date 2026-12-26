@@ -1,6 +1,6 @@
 # Read-only vendor adapters (design, Styri 3.2; build in 3.3)
 
-Status: design only. No code in 3.2. The framework goes in Core, with the mappings as data files (decided Dec 12). The first mappings come from partners' answers.
+Status: design only. No code in 3.2. The framework goes in Core, with the mappings as data files (decided Dec 12). The first mappings come from vendors' answers.
 
 ## What and why
 
@@ -108,31 +108,23 @@ time:
 - **Each mapping:** at least one real payload per robot state and per listed error. CI checks it the same way as the dictionary's examples.
 - **The recorder** keeps raw adapter payloads like VDA 5050 messages, so replays and the narrative work.
 
-## GoPal: what a mapping would need
+## What a mapping needs from the vendor
 
-We don't have GoPal's interface yet, so this is the list of what the mapping needs, followed by the questions to ask.
+For each new vendor, this is what the mapping needs before it can be written.
 
-| Mapping part | What we need from GoPal's side |
+| Mapping part | What we need from the vendor |
 |---|---|
 | Transport | REST, MQTT, or something else (OPC UA, websocket, a vendor SDK). The base URL or broker, and the rate limits. |
 | Auth | Token, basic or certificate; who issues it; how long it lasts. |
 | Robots | A list endpoint or topic, and the field that identifies each robot (a serial we can match). |
-| Position | x, y and heading fields and their units, and the frame they're in. How that frame relates to the site map (or FLOW+ Ctrl's). |
-| Map | Whether GoPal reports a map or area id, and which values exist on a site. |
+| Position | x, y and heading fields and their units, and the frame they're in. How that frame relates to the site map (or the fleet manager's). |
+| Map | Whether the robot reports a map or area id, and which values exist on a site. |
 | Battery | The field, its scale, and whether charging is reported. |
 | State | The list of states and what each means (moving, waiting, paused, charging, manual, error). |
 | Errors | The error list: codes, levels and texts, with what each means and what clears it. These become dictionary entries ("vendor, unverified" until checked on a robot). |
 | Samples | Real payloads for each state and for common errors, to test the mapping. |
 
-### Questions for Flow+
-1. Does FLOW+ Ctrl already receive GoPal's state? If so, one adapter on FLOW+ Ctrl's API could cover GoPal and the other robots it runs, instead of one per vendor. Can Styri read that API, read-only?
-2. If not, how does GoPal expose its state: REST, MQTT or another protocol? Can you share its API document, or put us in touch with whoever owns it?
-3. What credentials would a read-only client need, and can they be read-only?
-4. Which GoPal errors stop the robot on your sites most often, and what does the site do about each?
-5. Do GoPal robots share a map frame with the site's other robots? If not, can we get the transform, or reference points?
-6. How often may we poll, and is there a test system or recorded data we can build against before a site visit?
-
 ## Open points
 - **Core or Pro (decided Dec 12):** the framework goes in Core, since seeing every brand is Core's promise. The mappings ship as data files.
-- **Mappings for FLOW+ Ctrl:** a fleet manager as the source, rather than each robot, is the same framework with a different `robots.list`.
+- **Mappings for a fleet manager:** a fleet manager as the source, rather than each robot, is the same framework with a different `robots.list`.
 - **Multiple maps per site** (3.3) decides how `map.id` is drawn. Until then, a robot on another map is listed, not drawn.
