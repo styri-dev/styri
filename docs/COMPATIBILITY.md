@@ -1,6 +1,6 @@
 # Compatibility
 
-What Styri v2.0 works with, and what it keeps from v1.
+What Styri 3.2 works with, and what it keeps from v2 and v1.
 
 Tested against simulators; real-robot results are added as they're run.
 
@@ -15,9 +15,22 @@ Tested against simulators; real-robot results are added as they're run.
 
 Paused shows only for robots that report it.
 
+A route (Send to… with several stops) goes to a ROS 2 robot one `NavigateToPose` goal at a
+time: the bridge sends the next when the robot reports the last one succeeded, so the robot
+stops briefly at each. A VDA 5050 vehicle gets one order through every stop's node; it drives
+through them without stopping. A heading at a stop goes in the Nav2 goal's orientation, or in
+the VDA 5050 node's `theta` (with `allowedDeviationTheta` 0.1 rad); a vehicle that ignores
+`theta` ends however it arrives. With no heading, a ROS 2 robot ends facing the way it came.
+A new goal for a robot that has one replaces it only when the panel says so: the bridge
+cancels the old one first (a VDA 5050 vehicle has 5 s to drop its order).
+
+The joystick's obstacle check reads a ROS 2 `sensor_msgs/LaserScan` (`scan:`), taken as
+seen from the robot's centre. A lidar mounted off-centre, a 2D scan that misses low or
+overhanging obstacles, or a robot that isn't round all make it less accurate.
+
 ## VDA 5050 versions
 
-Styri v2.0 supports VDA 5050 **2.0 and 2.1**. It doesn't support **3.0**, released in
+Styri 3.2 supports VDA 5050 **2.0 and 2.1**. It doesn't support **3.0**, released in
 March 2026, or 1.1.
 
 A 3.0 vehicle shows as **UNSUPPORTED** with "Unsupported: VDA 5050 3.0", never OK,
@@ -29,7 +42,7 @@ whether it's online or not. 3.0 renamed fields Styri relies on, so for that vehi
 - it isn't placed on the map, and its battery isn't shown;
 - its own safety stop is still shown when the vehicle reports one.
 
-3.0 support is planned for after v2.0.
+3.0 support is planned.
 
 ## VDA 5050 field names
 
@@ -42,6 +55,12 @@ messages, and `styri check` flags what it sends back. Try one before you rely on
 `vda-5050-lib`, which Styri's tests use as a simulated vehicle, reads only
 `allowedDeviationXy`, for every version
 ([issue 54](https://github.com/coatyio/vda-5050-lib.js/issues/54)).
+
+## From v2
+
+- Every robot starts in Listen after the upgrade, so Styri sends it nothing. On a site that
+  uses control, set `mode: control` for each robot in `styri.yaml`, or switch them in the
+  panel: see [Listen or control](MAPPING.md#mixed-fleets).
 
 ## From v1
 

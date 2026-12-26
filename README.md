@@ -5,7 +5,7 @@
 Styri — one offline operator panel for ROS 2 and VDA 5050 robots. See, send and stop a mixed fleet from any browser on site. No cloud, no account. Free for up to 3 robots.
 
 <p align="center">
-  <a href="https://styri.dev/video/styri-one-view-across-every-system.mp4"><img src="docs/media/demo.gif" alt="Styri panel: send a robot on the map, drive it from the browser, use Operator stop on one robot, then hold Stop all until every robot confirms" width="800"></a>
+  <a href="https://styri.dev/video/styri-one-view-across-every-system.mp4"><img src="docs/media/panel-map-v320.png" alt="The Styri panel's Map: one ROS 2 robot and two VDA 5050 vehicles on the site map, all OK, with amr-01's card open: Operator stop, Send to…, Drive, its task, battery and speed" width="800"></a>
 </p>
 <p align="center"><sub><a href="https://styri.dev/video/styri-one-view-across-every-system.mp4">Watch the demo with sound (1:20).</a> Simulated robots and site shown.</sub></p>
 
@@ -14,7 +14,7 @@ Styri — one offline operator panel for ROS 2 and VDA 5050 robots. See, send an
 Run it on any Linux box on the robots' network (amd64 or arm64):
 
 ```bash
-docker run --rm --network host -v styri-data:/var/lib/styri ghcr.io/styri-dev/styri-core:v2.0.4
+docker run --rm --network host -v styri-data:/var/lib/styri ghcr.io/styri-dev/styri-core:v3.2.0
 ```
 
 Open **http://&lt;this machine's IP&gt;:8080**. Host networking lets Styri see DDS discovery on your LAN. Open source: [read the code](.) before you run it.
@@ -24,15 +24,18 @@ Activity is kept in the styri-data volume; removing it erases the history.
 **A mixed fleet, no hardware?** One ROS 2 robot and two VDA 5050 vehicles on one map, all simulated:
 
 ```bash
-cd examples/mixed-fleet && docker compose up
+git clone --branch v3.2.0 https://github.com/styri-dev/styri
+cd styri/examples/mixed-fleet && docker compose up
 ```
 
 The first run builds the simulated robots, which takes a few minutes. Open **http://localhost:8080** and log in with `styri-demo`. `docker compose down -v` resets the demo, map edits included.
 
+<p align="center"><img src="docs/media/quickstart-fleet-v320.png" alt="Fleet in the mixed-fleet demo: amr-01 (ROS 2), agv-07 and agv-08 (VDA 5050), each OK, in Control, with speed, last command and battery" width="800"></p>
+
 **Trying it on a laptop?** On a Mac or Windows (Docker Desktop or Colima), publish the port instead of using host networking, then open **http://localhost:8080**:
 
 ```bash
-docker run --rm -p 8080:8080 -v styri-data:/var/lib/styri ghcr.io/styri-dev/styri-core:v2.0.4
+docker run --rm -p 8080:8080 -v styri-data:/var/lib/styri ghcr.io/styri-dev/styri-core:v3.2.0
 ```
 
 On a laptop, Styri sees VDA 5050 robots through your site's broker and runs the mixed-fleet demo. It can't see ROS 2 robots on the network: DDS discovery doesn't reach into Docker's VM ([why](docs/TROUBLESHOOTING.md)).
@@ -40,15 +43,16 @@ On a laptop, Styri sees VDA 5050 robots through your site's broker and runs the 
 ## What you get
 
 - **Mixed-fleet map** — ROS 2 and VDA 5050 robots on one site map, each with its verdict and battery
+- **Listen or Control, per robot** — in Listen, the default, another system runs the robot and Styri sends it nothing
 - **Command status** — a goal shows Sent, Accepted, Running, Done, or why it failed, from what the robot reports
-- **Operator stop with confirmation** — per robot or Stop all, then "Stopped", "No reply from robot" or "Stop NOT confirmed"
+- **Operator stop with confirmation** — for robots in Control, per robot or Stop all, then "Stopped", "No reply from robot" or "Stop NOT confirmed"
 - **Roles** — viewer, operator and admin accounts, on the Users screen or with `styri users`
 - **Audit log** — every command and refusal in a local append-only log
 - **`styri check`** — tests your config against the live robots and broker, PASS or FAIL per line
 
 ## Control and safety
 
-Control is off until an admin turns it on. Operator stop is a software stop, not a safety function. Read [SAFETY.md](SAFETY.md) before you turn control on.
+Control is off until an admin turns it on, and every robot starts in Listen until it's switched to Control. Operator stop is a software stop, not a safety function. Read [SAFETY.md](SAFETY.md) before you turn control on.
 
 ## Compatibility
 
@@ -107,7 +111,7 @@ One container: a small bridge subscribes to your ROS 2 topics and serves a stati
 ## Configuration
 
 Pass settings as environment variables, for example
-`docker run -e ROS_DOMAIN_ID=7 -e STYRI_MIN_VOLTAGE=23.0 --rm --network host -v styri-data:/var/lib/styri ghcr.io/styri-dev/styri-core:v2.0.4`.
+`docker run -e ROS_DOMAIN_ID=7 -e STYRI_MIN_VOLTAGE=23.0 --rm --network host -v styri-data:/var/lib/styri ghcr.io/styri-dev/styri-core:v3.2.0`.
 
 | Variable | Default | |
 |---|---|---|
@@ -131,7 +135,7 @@ fields:
 ```
 
 ```bash
-docker run --rm --network host -v "$PWD/styri.yaml:/etc/styri/styri.yaml:ro" ghcr.io/styri-dev/styri-core:v2.0.4 styri check
+docker run --rm --network host -v "$PWD/styri.yaml:/etc/styri/styri.yaml:ro" ghcr.io/styri-dev/styri-core:v3.2.0 styri check
 ```
 
 `styri check` tests the file against the live robot and names anything it can't
