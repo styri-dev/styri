@@ -305,3 +305,15 @@ def test_unknown_type_points_to_overlays():
     check.report(m.robot, [row], lines.append)
     assert "its type, acme_msgs/msg/Mode, isn't installed here" in lines[1]
     assert lines[2].strip().startswith("Add the acme_msgs package as a message overlay: https://")
+
+
+def test_site_shifts_are_start_times_sorted_and_checked():
+    problems: list[str] = []
+    s = mapping._settings({"site": {"shifts": ["22:00", "6:00", "14:00"]}}, {}, problems)
+    assert s.shifts == ("06:00", "14:00", "22:00") and problems == []
+    assert mapping._settings({}, {}, []).shifts == ()
+    for bad, words in ((["25:00"], "a time like 06:00"), ("06:00", "a list of start times"), (["06:00", "06:00"], "each once"),
+                       ([f"0{i}:00" for i in range(7)], "one to six")):
+        problems = []
+        assert mapping._settings({"site": {"shifts": bad}}, {}, problems).shifts == ()
+        assert any(words in p for p in problems), (bad, problems)

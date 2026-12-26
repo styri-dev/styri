@@ -41,6 +41,7 @@ export interface ControlStatus {
   session_hours: number;
   stop_requires_login: boolean;
   anonymous_view?: boolean;
+  styri_orders?: boolean; // the site setting "Styri gives the orders on this site"
 }
 
 export interface Account {
@@ -61,6 +62,7 @@ export interface Command {
   status: string; // sent, accepted, running, done, rejected, failed, cancelled, not_confirmed; a stop's own words for a stop
   steps: string[];
   reason: string | null;
+  stop?: [number, number] | null; // a route: the stop it's heading for, of how many
 }
 
 export type StopStatus = "sent" | "stopped" | "no_reply" | "not_confirmed" | "cant_confirm";
@@ -104,13 +106,23 @@ export interface RobotModel {
   driving: boolean | null;
   paused: boolean;
   paused_by: string | null;
+  waiting_behind?: string | null; // live: has a task, stands still, and another robot that was moving has stopped
   driver: string | null; // who's holding the joystick
   off_graph: number | null; // metres from the route
-  mode: string | null;
+  other_map?: string | null; // the map it reports, when that isn't the site's: listed, not drawn on the floor plan
+  mode: string | null; // VDA 5050 operatingMode
+  control_mode: "listen" | "control"; // listen: another system commands it, Styri sends nothing
+  // A label only, never who may command it: what gives it its orders (styri.yaml's run_by, or an admin's).
+  run_by?: string | null;
+  run_by_shown?: string; // "Styri" in control, whatever the label; in listen the label, or "Not set"
+  run_by_conflict?: boolean; // in listen, but the label says Styri
   load: number | null;
   task: { id: string | null; state: "idle" | "active" | "paused" | "failed" | "done"; last_node: string | null; route: string[]; nodes_total: number };
   capabilities: Capabilities;
   limits: { max_linear: number; max_angular: number };
+  // Control robots: the joystick's obstacle check (null: no lidar mapped) and what the robot was last told.
+  teleop?: { guard: { scan: boolean; ahead: number | null; behind: number | null; blocked: ("ahead" | "behind")[] } | null;
+    sent: [number, number] | null } | null;
   points: string[];
   vehicle_stop: boolean;
   unsupported?: string | null; // e.g. "VDA 5050 3.0": never OK, Operator stop only
@@ -144,7 +156,7 @@ export interface Site {
 }
 
 export interface AuditRow {
-  id: number;
+  id: number | string; // a string for a refused attempt, or this minute's group
   time: string;
   kind: "command" | "command_rejected";
   client: string | null;
@@ -155,6 +167,7 @@ export interface AuditRow {
   payload?: Record<string, unknown>;
   status?: string; // as in Command; "refused" never reached the robot
   steps?: string[];
+  count?: number; // refused: attempts in this minute, for this robot and command
 }
 
 /** Where the topic mapping came from (hello.config). */
@@ -237,6 +250,7 @@ export interface ActivityEvent {
   kind: EventKind;
   msg: string;
   source: string;
+  level?: "fault" | "warn" | null; // a robot's own status: its colour. None: neutral
 }
 
 export interface TopicMessage {
@@ -279,6 +293,7 @@ export interface BridgeState {
   frozenAt?: number; // Date.now() of the last data before it did
   notShown: NotShown[];
   lastAck?: { action?: string; at: number };
+  ext: Record<string, any>; // messages only an extension reads, by type: the latest of each
 }
 
 const NO_HISTORY: History = { cpuTemp: [], load: [] };
@@ -301,7 +316,7 @@ export function bridgeUrl(): string {
 }
 
 export function useBridge(url: string) {
-  const [state, setState] = useState<BridgeState>({ conn: "connecting", events: [], snapshots: {}, snapshotAt: {}, history: {}, fleet: [], audit: [], users: [], attempts: 0, notShown: [] });
+  const [state, setState] = useState<BridgeState>({ conn: "connecting", events: [], snapshots: {}, snapshotAt: {}, history: {}, fleet: [], audit: [], users: [], attempts: 0, notShown: [], ext: {} });
   const wsRef = useRef<WebSocket | null>(null);
   const connectNow = useRef<() => void>(() => {});
 
@@ -343,8 +358,14 @@ export function useBridge(url: string) {
           case "fleet":
             setState((s) => ({ ...s, fleet: msg.robots, site: msg.site, broker: msg.broker, stopAll: msg.stop_all, notShown: msg.not_shown ?? s.notShown }));
             break;
+          case "poses": // a robot being driven: where it is, 10 times a second, between fleet messages
+            setState((s) => {
+              const by = new Map<string, any>(msg.robots.map((r: any) => [r.id, r]));
+              return { ...s, fleet: s.fleet.map((r) => (by.has(r.id) ? { ...r, ...by.get(r.id) } : r)) };
+            });
+            break;
           case "switches": // an admin flipped one: every panel follows at once
-            setState((s) => ({ ...s, control: s.control && { ...s.control, enabled: msg.enabled, anonymous_view: msg.anonymous_view } }));
+            setState((s) => ({ ...s, control: s.control && { ...s.control, enabled: msg.enabled, anonymous_view: msg.anonymous_view, styri_orders: msg.styri_orders } }));
             break;
           case "users":
             setState((s) => ({ ...s, users: msg.users, control: msg.control ?? s.control, notice: undefined }));
@@ -394,6 +415,8 @@ export function useBridge(url: string) {
           case "message":
             setState((s) => ({ ...s, message: msg }));
             break;
+          default:
+            if (typeof msg.type === "string") setState((s) => ({ ...s, ext: { ...s.ext, [msg.type]: msg } }));
         }
       };
 

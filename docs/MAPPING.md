@@ -13,7 +13,7 @@ as an overlay ([below](#your-own-message-types)).
 Mount it at `/etc/styri/styri.yaml`:
 
 ```bash
-docker run --rm --network host -v "$PWD/styri.yaml:/etc/styri/styri.yaml:ro" -v styri-data:/var/lib/styri ghcr.io/styri-dev/styri-core:v2.0.4
+docker run --rm --network host -v "$PWD/styri.yaml:/etc/styri/styri.yaml:ro" -v styri-data:/var/lib/styri ghcr.io/styri-dev/styri-core:v3.2.0
 ```
 
 or put it anywhere and point `STYRI_CONFIG` at it. Without a file, the
@@ -33,7 +33,7 @@ Five presets ship in the image, under `/opt/styri/presets/` (and in
 | `mixed-fleet.yaml` | A ROS 2 robot and a VDA 5050 vehicle on one map: copy it and change the names |
 
 ```bash
-docker run --rm --network host -e STYRI_CONFIG=/opt/styri/presets/turtlebot4.yaml -v styri-data:/var/lib/styri ghcr.io/styri-dev/styri-core:v2.0.4
+docker run --rm --network host -e STYRI_CONFIG=/opt/styri/presets/turtlebot4.yaml -v styri-data:/var/lib/styri ghcr.io/styri-dev/styri-core:v3.2.0
 ```
 
 ## Check a file before you deploy it
@@ -44,7 +44,7 @@ find. It exits 0 when everything passes, 1 when a mapping fails and 2 when the
 file itself can't be used. Like the panel, it only listens.
 
 ```bash
-docker run --rm --network host -v "$PWD/styri.yaml:/etc/styri/styri.yaml:ro" ghcr.io/styri-dev/styri-core:v2.0.4 styri check
+docker run --rm --network host -v "$PWD/styri.yaml:/etc/styri/styri.yaml:ro" ghcr.io/styri-dev/styri-core:v3.2.0 styri check
 ```
 
 ```
@@ -197,7 +197,7 @@ docker run --rm --network host \
   -v "$PWD/styri-msgs:/opt/styri/overlay:ro" \
   -v "$PWD/styri.yaml:/etc/styri/styri.yaml:ro" \
   -v styri-data:/var/lib/styri \
-  ghcr.io/styri-dev/styri-core:v2.0.4
+  ghcr.io/styri-dev/styri-core:v3.2.0
 ```
 
 **3. Check it.** `styri check` (and the log at start) lists every overlay it
@@ -230,6 +230,7 @@ site:
   map: /etc/styri/site/map.yaml      # optional background
   graph: /etc/styri/site/graph.json  # node graph for VDA 5050 orders
   max_off_graph: 2                   # metres from a node, off every edge, before an order is refused
+  shifts: ["06:00", "14:00", "22:00"]  # optional: when shifts start, for Styri Pilot's shift report
 
 control:
   enabled: true                      # off by default: see SAFETY.md
@@ -245,18 +246,23 @@ vda:
 robots:
   - name: amr-01
     protocol: ros2
+    mode: control                    # listen (the default) or control: see Listen or control
     namespace: /amr01
     cmd_vel: /amr01/cmd_vel          # what control may publish to
     nav2_action: /amr01/navigate_to_pose
     pause_topic: /amr01/pause        # optional std_msgs/Bool; without it, no Pause button
     pose: /amr01/amcl_pose           # or `tf`: map to base_link from /tf
     odom: /amr01/odom                # speed feedback; or `velocity:`, a Twist or TwistStamped topic
+    scan: /amr01/scan                # optional sensor_msgs/LaserScan: the joystick stops short of obstacles
+    radius: 0.3                      # m, the robot's footprint as a circle, for that check (default 0.35)
     max_linear: 0.5                  # m/s, enforced in the bridge
     max_angular: 1.0                 # rad/s
     points:                          # saved waypoints, on the site map
       - {name: Dock, x: 0, y: 0}
   - name: agv-07
     protocol: vda5050
+    mode: listen                     # another system gives it its orders; Styri only watches it
+    run_by: Fleet manager            # optional label: what gives it its orders (see Run by)
     manufacturer: acme
     serial: "SN-0007"
     username: agv07                  # its login on the bundled broker
@@ -275,6 +281,36 @@ to a browser until it logs in. Admins do this on the Users screen, or in the ter
 with `styri users`, inside the Styri container. All of it needs `control.enabled: true`.
 `STYRI_ADMIN_PASSWORD` sets the `admin` account's password at each start.
 
+**Listen or control.** Each robot has a `mode`. `listen`, the default for every robot,
+means Styri watches it and sends it nothing: another system, such as the site's fleet
+manager, gives it its orders. `control` means Styri may command it. One site can have
+both. On the panel each robot shows a small Listen or Control marker; a listen robot's
+Send, Pause, Resume, Operator stop and Drive are there but off, with a note saying
+another system controls it, and Stop all leaves it alone. The bridge enforces it, not
+only the screen: any command to a listen robot is refused and logged, whatever sends it,
+and the VDA 5050 client and the ROS 2 publisher refuse it again on their own. That
+includes the factsheet request Styri would otherwise send by itself. An admin can switch
+a robot on its page in the panel, or every robot at once with the site setting
+**Styri gives the orders on this site** (on Users and settings: on puts every robot in
+control, off puts them all in listen; single robots can still be switched afterwards).
+Each change is in the audit log (who, when, the old and the new mode) and is kept in the data volume across restarts, until the robot's
+`mode` in styri.yaml changes, which then wins. With `control.enabled: false` (a view-only
+panel) every robot listens, whatever its `mode` says.
+
+**Run by.** An optional label per robot, `run_by:`, says what gives a listening robot its
+orders: `Fleet manager`, `Vendor software`. Free text, one line, up to 32
+characters; the panel shows it as text, never as markup. The fleet list's **Run by** column and
+the line under Listen or control on a robot's page show **Styri** for a robot in control,
+whatever its label says, because Styri gives it its orders; a robot in listen shows its label, or
+**Not set**. A listen robot labelled `Styri` contradicts its mode, and admins see a warning on its
+page and a ▲ in the list. An admin can edit the label on the robot's page; the change is kept with
+the robot's mode, in the audit log and in Activity, until `run_by` in styri.yaml changes, which
+then wins. It's a label only: it never changes who may command a robot. That's the mode's job.
+
+**Refused commands** are in the audit log twice: every attempt, kept for 24 hours, and one
+line per robot, command and minute with a count, kept for good. Activity shows the per-minute
+lines; **Show every attempt** shows each one.
+
 **Whitelist.** Control sends only to what the file names: each ROS robot's
 `cmd_vel`, `nav2_action` and `pause_topic`, and each VDA robot's
 `instant_actions` (default `startPause`, `stopPause`, `cancelOrder`,
@@ -283,6 +319,11 @@ with `styri users`, inside the Styri container. All of it needs `control.enabled
 **Speed feedback.** A ROS 2 robot needs `odom` or `velocity` to drive or take goals.
 That's how Styri confirms a stop. Without one it gets Operator stop only, and
 `styri check` warns.
+
+**Obstacles while driving.** With `scan:` mapped, the joystick slows within 1 m of
+what the lidar sees ahead or behind, and stops 0.25 m short; with no fresh scan it only
+turns. The scan is taken as seen from the robot's centre. It's an aid, not a safety
+function: see [SAFETY.md](../SAFETY.md). VDA 5050 vehicles can't be driven by joystick.
 
 **VDA 5050 robots** are read from their `state` message: battery, errors, pose
 and order progress. Versions 2.0 and 2.1 are supported, and Styri speaks whichever

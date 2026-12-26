@@ -15,8 +15,9 @@ vda:
 robots:
   - name: amr-01
     protocol: ros2
-    vendor: TurtleBot
-    model: "3"
+    mode: control         # Styri may command it (the default is listen)
+    vendor: Brightline    # the label only; the simulated robot underneath is Nav2's own
+    model: Rover R2
     cmd_vel: /cmd_vel
     nav2_action: /navigate_to_pose
     pose: tf               # this simulator has no /amcl_pose
@@ -38,6 +39,7 @@ robots:
       - {name: Far corner, x: 1.5, y: 1.5}
   - name: agv-07
     protocol: vda5050
+    mode: control         # Styri may command it (the default is listen)
     vendor: Acme
     model: Carrier 100
     manufacturer: acme
@@ -46,6 +48,7 @@ robots:
     password_env: AGV07_PASS
   - name: agv-08
     protocol: vda5050
+    mode: control         # Styri may command it (the default is listen)
     vendor: Acme
     model: Carrier 100
     manufacturer: acme

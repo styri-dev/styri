@@ -1,5 +1,5 @@
 """python3 -m styri_sim                 run the simulated robot
-python3 -m styri_sim fault <name>    inject a fault (battery:<percent>, overheat,
+python3 -m styri_sim fault <name>    inject a fault (battery:<percent>, overheat, localization_lost,
                                          motor_fault, battery_sag, silence:<s>, clear)
 python3 -m styri_sim pose            print pose and speed as JSON"""
 

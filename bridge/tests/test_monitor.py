@@ -5,9 +5,11 @@ from styri_bridge.monitor import NO_ROBOT_GRACE, Monitor
 class Log:
     def __init__(self):
         self.events = []
+        self.levels = {}  # msg -> level ("fault", "warn" or None)
 
-    def add(self, kind, msg, source):
+    def add(self, kind, msg, source, level=None):
         self.events.append((kind, msg, source))
+        self.levels[msg] = level
 
     def msgs(self):
         return [m for _, m, _ in self.events]
@@ -116,6 +118,7 @@ def test_diagnostics_error_is_a_fault():
     snap = m.evaluate()
     assert snap["health"] == {"level": "fault", "line": "motor_right reports Overcurrent."}
     assert ("warning", "motor_right: Overcurrent", "/diagnostics") in log.events
+    assert log.levels["motor_right: Overcurrent"] == "fault"  # Activity shows it red ◆ Fault
     m.mapped("/diagnostics", diag(("motor_right", 0, "OK", {})))
     assert m.evaluate()["health"]["level"] == "ok"
     assert "motor_right back to OK" in log.msgs()

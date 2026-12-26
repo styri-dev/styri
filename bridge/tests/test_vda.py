@@ -22,7 +22,7 @@ class Log:
     def __init__(self):
         self.events = []
 
-    def add(self, kind, msg, source):
+    def add(self, kind, msg, source, level=None):
         self.events.append((kind, msg))
 
 
@@ -47,13 +47,13 @@ class Mqtt:
         self.sent.append((topic, json.loads(payload)))
 
 
-def client(control=True, actions=mapping.INSTANT_ACTIONS, interface="uagv"):
+def client(control=True, actions=mapping.INSTANT_ACTIONS, interface="uagv", mode="control"):
     robot = mapping.RobotMap("agv", values=(mapping.Value("battery", "Battery", "state", "batteryState.batteryCharge",
                                                           "%", "number", 1.0, mapping.Rule(warn_below=25), 35.0),),
                              diagnostics_topic=None, stale_after=35.0,
                              link=mapping.Link(protocol="vda5050", manufacturer="acme", serial="SN1",
                                                instant_actions=actions))
-    view = RobotView(0, "agv", "0", Monitor(Log(), robot))
+    view = RobotView(0, "agv", "0", Monitor(Log(), robot), control_mode=mode)
     c = VdaClient([view], mapping.Settings(interface=interface), Log(), Graph.from_dict(GRAPH), control=control)
     c.mqtt = Mqtt()
     return c, view
@@ -675,8 +675,23 @@ def verdict(view):
     return model_describe(view, snap)["verdict"]
 
 
+def test_a_route_is_one_order_through_every_stop_with_a_heading_where_asked():
+    import math
+    c, view = client()
+    feed(c, "state", state())
+    asyncio.run(c.goal(view, stops=[("c", None, None, math.pi / 2), ("a", None, None, None)]))
+    (order,) = sent(c, "order")
+    assert schema.problems("order", order) == []
+    assert [n["nodeId"] for n in order["nodes"]] == ["a", "b", "c", "b", "a"]  # out to c and back, one order
+    assert [e["edgeId"] for e in order["edges"]] == ["ab", "bc", "bc", "ab"]
+    assert [n["sequenceId"] for n in order["nodes"]] == [0, 2, 4, 6, 8]
+    at_c = order["nodes"][2]["nodePosition"]
+    assert math.isclose(at_c["theta"], math.pi / 2) and at_c["allowedDeviationTheta"] == 0.1
+    assert all("theta" not in n["nodePosition"] for i, n in enumerate(order["nodes"]) if i != 2)  # elsewhere: any
+
+
 def test_two_styris_on_one_broker_each_have_their_own_client_id(monkeypatch):
-    # Found in the 3.0.0-rc.2 install test: the ID was "styri-<pid>", and in a container the pid is always 1. Two Styris
+    # Found in the rc.2 install test: the ID was "styri-<pid>", and in a container the pid is always 1. Two Styris
     # on one broker (a V2 beside a 3.0, two panels) took over each other's session every few seconds, for good.
     import aiomqtt
     from styri_bridge.vda import client as module

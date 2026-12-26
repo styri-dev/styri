@@ -40,6 +40,10 @@ shape, with any top-level sections as shared defaults. An entry also takes
 flat keys (`name`, `protocol`, `namespace`, `cmd_vel`, ...), and the file takes
 `site:`, `control:` and `vda:`. Styri Core shows the first three robots; Styri
 Pilot up to its license.
+
+Each entry has a `mode`: `listen` (the default) or `control`. Styri sends a
+listen robot nothing, whatever asks it to: another system gives it its orders.
+Only `control` robots take commands, and only with `control.enabled: true`.
 """
 
 from __future__ import annotations
@@ -60,10 +64,29 @@ CUSTOM_STALE_AFTER = 3.0
 SECTIONS = {"robot", "battery", "status", "cpu_temperature", "diagnostics", "fields", "stale_after"}
 SITE_SECTIONS = {"site", "control", "vda"}  # the whole file's, never one robot's
 ROBOT_KEYS = {"name", "protocol", "namespace", "domain_id", "vendor", "model", "cmd_vel", "nav2_action", "pose", "odom",
-              "velocity",
+              "velocity", "scan", "radius",
               "pause_topic", "max_linear", "max_angular", "manufacturer", "serial", "username", "password_env",
-              "map_offset", "instant_actions", "points"}
+              "map_offset", "instant_actions", "points", "mode", "run_by"}
 PROTOCOLS = ("ros2", "vda5050")
+# listen: Styri watches and sends this robot nothing (another system gives it orders). control: Styri may command it.
+MODES = ("listen", "control")
+# run_by: what gives a listening robot its orders, as a label people read ("Fleet manager"). A label only: it never
+# changes who may command the robot. The panel shows "Styri" for a robot in control, whatever it says.
+RUN_BY_MAX = 32
+
+
+def clean_run_by(value) -> tuple[str | None, str | None]:
+    """A run_by label as given (styri.yaml or the panel): (the text, or None for none; a problem, or None)."""
+    if value is None:
+        return None, None
+    if not isinstance(value, str):
+        return None, "expected text"
+    text = value.strip()
+    if any(ord(c) < 32 or ord(c) == 127 for c in text):
+        return None, "one line of text"
+    if len(text) > RUN_BY_MAX:
+        return None, f"up to {RUN_BY_MAX} characters"
+    return text or None, None
 KINDS = {"number", "text", "bool"}
 INSTANT_ACTIONS = ("startPause", "stopPause", "cancelOrder", "factsheetRequest")
 # VDA 5050 asks for a state message at least every 30 s, so silence below that is normal.
@@ -129,6 +152,8 @@ class Value:
 class Link:
     """How Styri reaches a robot, beyond the values it shows."""
     protocol: str = "ros2"
+    mode: str = "listen"  # as styri.yaml sets it; the panel may change it (control/modes.py)
+    run_by: str | None = None  # a label: what gives it its orders in listen; an admin may change it (control/modes.py)
     vendor: str | None = None
     model: str | None = None
     # ROS 2: what may be sent (the whitelist), and where the pose comes from.
@@ -139,6 +164,8 @@ class Link:
     pose_tf: bool = False  # `pose: tf`: map to base_link from /tf, not a pose topic
     odom: str | None = None
     velocity: str | None = None  # a Twist or TwistStamped topic, for a robot with no Odometry
+    scan: str | None = None  # sensor_msgs/LaserScan: the joystick slows and stops short of what it sees
+    radius: float = 0.35  # metres, the robot's footprint as a circle, for that check
     max_linear: float = 0.5   # m/s
     max_angular: float = 1.0  # rad/s
     # VDA 5050.
@@ -196,6 +223,7 @@ class Settings:
     map: str | None = None     # background: map.yaml, or an image with scale and origin
     graph: str | None = None   # node graph, JSON
     max_off_graph: float = 2.0  # metres from a node, off every edge, before an order is refused
+    shifts: tuple[str, ...] = ()  # optional: the site's shift start times, "HH:MM", for reports (Pilot's shift report)
     control: bool = False
     session_hours: float = 8.0
     stop_requires_login: bool = False  # true: Operator stop needs the login, like every other command
@@ -494,23 +522,31 @@ def _link(data: dict, where: str, problems: list[str], namespace: str) -> Link:
     if protocol not in PROTOCOLS:
         problems.append(f"{where}protocol: one of {', '.join(PROTOCOLS)}")
         protocol = "ros2"
+    mode = r.str("mode", "listen")
+    if mode not in MODES:
+        problems.append(f"{where}mode: listen or control")
+        mode = "listen"
+    run_by, problem = clean_run_by(data.get("run_by"))
+    if problem:
+        problems.append(f"{where}run_by: {problem}")
 
     def topic(key):
         return resolve(r.topic(key), namespace) if r.has(key) else None
 
     offset = _Reader(data.get("map_offset"), f"{where}map_offset", problems, {"x", "y", "theta"})
     limits = (r.num("max_linear", Link.max_linear, positive=True), r.num("max_angular", Link.max_angular, positive=True))
-    common = dict(protocol=protocol, vendor=r.str("vendor"), model=r.str("model"), max_linear=limits[0],
+    common = dict(protocol=protocol, mode=mode, run_by=run_by, vendor=r.str("vendor"), model=r.str("model"), max_linear=limits[0],
                   max_angular=limits[1], points=_points(data.get("points"), f"{where}points", problems),
                   map_offset=(offset.num("x", 0.0), offset.num("y", 0.0), offset.num("theta", 0.0)))
-    ros_only = [k for k in ("cmd_vel", "nav2_action", "pause_topic", "pose", "odom", "velocity") if r.has(k)]
+    ros_only = [k for k in ("cmd_vel", "nav2_action", "pause_topic", "pose", "odom", "velocity", "scan", "radius") if r.has(k)]
     vda_only = [k for k in ("manufacturer", "serial", "username", "password_env", "instant_actions") if r.has(k)]
     if protocol == "ros2":
         for k in vda_only:
             problems.append(f"{where}{k}: only for protocol: vda5050")
         return Link(**common, cmd_vel=topic("cmd_vel"), nav2_action=topic("nav2_action"),
                     pause_topic=topic("pause_topic"), pose=topic("pose"), pose_tf=data.get("pose") == "tf",
-                    odom=topic("odom"), velocity=topic("velocity"))
+                    odom=topic("odom"), velocity=topic("velocity"), scan=topic("scan"),
+                    radius=r.num("radius", Link.radius, positive=True))
     for k in ros_only:
         problems.append(f"{where}{k}: only for protocol: ros2")
     for k in ("manufacturer", "serial"):
@@ -701,8 +737,28 @@ def from_dict(data: Any, env: dict | None = None) -> tuple[list[RobotMap], list[
     return robots, notes
 
 
+def _shifts(v: Any, problems: list[str]) -> tuple[str, ...]:
+    """site.shifts: when each shift starts, like ["06:00", "14:00", "22:00"]. One to six, each once."""
+    if v is None:
+        return ()
+    if not isinstance(v, list) or not v:
+        problems.append('site.shifts: a list of start times, like ["06:00", "14:00", "22:00"]')
+        return ()
+    out = []
+    for t in v:
+        m = re.fullmatch(r"([01]?\d|2[0-3]):([0-5]\d)", str(t).strip()) if isinstance(t, str) else None
+        if not m:
+            problems.append(f"site.shifts: {t}: a time like 06:00")
+            return ()
+        out.append(f"{int(m[1]):02d}:{m[2]}")
+    if len(out) > 6 or len(set(out)) != len(out):
+        problems.append("site.shifts: one to six start times, each once")
+        return ()
+    return tuple(sorted(out))
+
+
 def _settings(data: dict, env: dict, problems: list[str]) -> Settings:
-    site = _Reader(data.get("site"), "site", problems, {"name", "map", "graph", "max_off_graph"})
+    site = _Reader(data.get("site"), "site", problems, {"name", "map", "graph", "max_off_graph", "shifts"})
     control = _Reader(data.get("control"), "control", problems, {"enabled", "session_hours", "stop_requires_login"})
     vda = _Reader(data.get("vda"), "vda", problems, {"broker", "interface"})
     b = _Reader(vda.data.get("broker"), "vda.broker", problems, {"bundled", "url", "bind", "port", "tls_cert", "tls_key", "username", "password_env",
@@ -722,6 +778,7 @@ def _settings(data: dict, env: dict, problems: list[str]) -> Settings:
         problems.append("vda.broker.client_id: 1 to 23 letters, digits, - or _ (what every MQTT broker accepts)")
     enabled = control.bool("enabled", False) or (env.get("STYRI_CONTROL") or "").strip().lower() in ("1", "true", "yes")
     return Settings(site_name=site.str("name"), map=site.str("map"), graph=site.str("graph"), control=enabled,
+                    shifts=_shifts(site.data.get("shifts"), problems),
                     max_off_graph=site.num("max_off_graph", Settings.max_off_graph, positive=True),
                     session_hours=control.num("session_hours", Settings.session_hours, positive=True),
                     stop_requires_login=control.bool("stop_requires_login", False),

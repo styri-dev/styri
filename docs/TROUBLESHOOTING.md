@@ -8,7 +8,7 @@ three.
 
 1. **`ROS_DOMAIN_ID`.** Styri only sees robots on the same domain. Check the
    robot (`echo $ROS_DOMAIN_ID`) and pass the same value:
-   `docker run -e ROS_DOMAIN_ID=7 --rm --network host -v styri-data:/var/lib/styri ghcr.io/styri-dev/styri-core:v2.0.4`
+   `docker run -e ROS_DOMAIN_ID=7 --rm --network host -v styri-data:/var/lib/styri ghcr.io/styri-dev/styri-core:v3.2.0`
 2. **`--network host`.** DDS discovery uses UDP multicast. Without host
    networking the container can't see the robot's nodes. On macOS and
    Windows, Docker (Docker Desktop, Colima, OrbStack) runs containers in a VM
@@ -50,6 +50,39 @@ The robot page's banner and the Configuration page (in the menu) say which mappi
 - **Firewall.** DDS uses UDP 7400 and up (by domain). Allow UDP between the
   robot and the machine running Styri.
 
+## A ROS 2 robot on another machine
+
+A VDA 5050 vehicle only needs to reach the MQTT broker, over TCP, so it works
+across any network. A ROS 2 robot finds Styri by DDS discovery, which is UDP
+multicast on the local network. Before a site with ROS 2 robots, check each of
+these between the robot and the machine running Styri:
+
+1. **One local network.** Multicast doesn't cross a router, and usually not a
+   VLAN boundary or a VPN either. The robot and Styri should be on one subnet.
+   Docker on macOS or Windows, and two VMs on one computer, each sit behind
+   their own private network, so they count as different networks: this is why
+   a ROS 2 robot in one Colima VM shows NO DATA YET on a Styri in another.
+2. **Host networking, on Linux.** `--network host` in place of `-p 8080:8080`,
+   so Styri's DDS is on the machine's own network.
+3. **The same `ROS_DOMAIN_ID`** on both (default 0).
+4. **The robot's discovery range.** If the robot has `ROS_LOCALHOST_ONLY=1`
+   (Humble) or `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST` or `OFF` (Jazzy),
+   nothing leaves it. It needs the default (`SUBNET` on Jazzy, or
+   `ROS_LOCALHOST_ONLY` unset).
+5. **UDP open both ways.** For domain *d*: UDP 7400 + 250 × *d* up to
+   7649 + 250 × *d* (domain 0: 7400 to 7649), and multicast 239.255.0.1.
+6. **Multicast delivered.** Test it between the two machines with the ROS 2
+   tools: `ros2 multicast receive` on one and `ros2 multicast send` on the
+   other. If nothing arrives, the network drops multicast (common on Wi-Fi and
+   guest networks).
+
+**When multicast can't work** (different subnets, or a network that drops it),
+ROS 2 can find peers by unicast instead: `ROS_STATIC_PEERS` with the robot's
+address (Jazzy), a Fast DDS discovery server (`ROS_DISCOVERY_SERVER`), or
+Cyclone DDS peers in `CYCLONEDDS_URI`. Each is set on both sides, Styri's with
+`docker run -e …`. These are standard ROS 2 settings, but none is tested with
+Styri yet: try it on the site's network before the day.
+
 ## Battery voltage
 
 **The voltage dropped but Styri still says OK.** That's the default: Styri
@@ -59,7 +92,7 @@ To be warned about that, set the lowest voltage you consider safe for your
 pack:
 
 ```bash
-docker run -e STYRI_MIN_VOLTAGE=23.0 --rm --network host -v styri-data:/var/lib/styri ghcr.io/styri-dev/styri-core:v2.0.4
+docker run -e STYRI_MIN_VOLTAGE=23.0 --rm --network host -v styri-data:/var/lib/styri ghcr.io/styri-dev/styri-core:v3.2.0
 ```
 
 Below that, the Voltage tile turns amber, the status shows "Battery voltage
@@ -117,6 +150,8 @@ that isn't in `styri.yaml`.
 ## Control
 
 - **No drawer.** Control is off. Set `control.enabled: true` or `STYRI_CONTROL=1`.
+- **Send, Drive and Operator stop are there but off.** The robot is in Listen: another
+  system runs it, and Styri sends it nothing. An admin can switch it to Control on its page.
 - **Forgot a password.** An admin can reset it on the Users screen. In the terminal:
   `styri users password <name>`, run inside the Styri container.
 - **"Log in to control robots" after a restart.** Sessions don't survive a
@@ -132,6 +167,15 @@ that isn't in `styri.yaml`.
   joystick, `nav2_action` for waypoints and Cancel, and `pause_topic` for Pause. A VDA 5050 factsheet can rule actions out.
 - **Joystick or waypoints off.** The robot's data is STALE. Operator stop stays.
 - **Nav2 isn't answering.** `styri check` shows whether the action server is up.
+- **Styri is listed as a publisher on a Listen robot's `cmd_vel`.** Expected. With
+  control on, Styri sets up its ROS 2 publishers for every robot that has `cmd_vel`,
+  `pause_topic` or `nav2_action` configured, whatever its mode, so `ros2 topic info`
+  lists it. It publishes nothing to a robot in Listen: the bridge refuses every
+  command for a Listen robot in the command service, the ROS 2 sender and the
+  VDA 5050 client. The one exception is a single zero-velocity message if the robot
+  was being driven at the moment it was switched to Listen, so the joystick lets go.
+  To check, watch `ros2 topic echo` on that topic while the robot is in Listen:
+  nothing arrives from Styri.
 
 ## The panel says "Lost connection to bridge"
 
