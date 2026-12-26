@@ -1,21 +1,22 @@
 # Roadmap
 
-What comes after Styri v2.0, in the order we expect to work on it. No
+What comes after Styri 3.2, in the order we expect to work on it. No
 dates. Ideas and requests: [hello@styri.dev](mailto:hello@styri.dev).
 
-## After v2.0
+## After 3.2
 
+- Read-only adapters for robots that speak neither ROS 2 nor VDA 5050: Styri
+  shows them, and never commands them.
+- The exported incident file: a summary strip at the top, and a light mode.
 - Multi-robot missions.
-- Local users, beyond the single admin.
 - A tamper-evident audit log.
 
 ## Air-gapped delivery
 
-A signed offline install package with SBOM, and compliance audit-log exports.
+An SBOM with the signed offline package, and compliance audit-log exports.
 
 ## Core
 
-- A `styri.yaml` file for topic mapping and thresholds, alongside env vars.
+- VDA 5050 3.0 support.
 - HTTPS for the panel with a site-provided certificate.
-- Mount your robot's custom message packages so the Topics tab can read them.
 - A ROS package index listing for the bridge.
