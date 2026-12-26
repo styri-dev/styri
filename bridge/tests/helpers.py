@@ -11,7 +11,7 @@ from styri_bridge.audit import AuditLog
 from styri_bridge.config import Config
 from styri_bridge.server import BridgeServer
 
-BROADCASTS = {"event", "snapshot", "fleet"}
+BROADCASTS = {"event", "snapshot", "fleet", "poses"}
 
 
 def free_port():

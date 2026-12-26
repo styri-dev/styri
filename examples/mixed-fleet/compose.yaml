@@ -83,6 +83,7 @@ services:
       START_NODE: n5
       START_X: "12"
       START_Y: "2"
+      MAP_ID: "${AGV08_MAP_ID:-plant-a}"  # the e2e suite moves it to another map and back
 
 volumes:
   site:

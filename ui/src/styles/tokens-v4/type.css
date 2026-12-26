@@ -1,0 +1,22 @@
+/* Styri v4 type. Archivo at normal-to-wide width, medium weight; JetBrains Mono for labels, values, code. */
+:root {
+  --font-sans: "Archivo", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+
+  /* Display + headings: Archivo 500, width 112% */
+  --display-stretch: 112%;
+  --display-weight: 500;
+  --fs-display: clamp(46px, 7.4vw, 104px);  --lh-display: 0.98;  --tr-display: -0.045em;
+  --fs-h1: clamp(32px, 4.4vw, 56px);        --lh-h1: 1.04;       --tr-h1: -0.035em;
+  --fs-h2: clamp(28px, 3vw, 38px);          --lh-h2: 1.08;       --tr-h2: -0.03em;
+  --fs-h3: 22px;                            --lh-h3: 1.2;        --tr-h3: -0.02em;
+
+  /* Text: Archivo 400/600 at 100% width */
+  --fs-lead: 19px;  --fs-body: 17px;  --fs-sm: 15px;  --fs-xs: 13px;
+  --lh-body: 1.55;
+
+  /* Mono: labels uppercase, values with units */
+  --fs-label: 12px;  --tr-label: 0.02em;
+  --fs-value-xl: 48px;  --fs-value-lg: 28px;  --fs-value: 14px;
+  --fs-code: 14px;
+}

@@ -44,6 +44,7 @@ NAV_RUN, NAV_GAP = 8.0, 4.0
 # SIM_FLOOR=<obstacles.json>: it plans around the floor's racks and walls, and turns
 # down a goal on one; without it, it drives straight there.
 NAV_SPEED = 0.5  # m/s
+TURN_STEP = 0.15  # radians per 0.1 s, turning to a goal's heading at the end
 
 
 class SimNode(Node):
@@ -85,6 +86,10 @@ class SimNode(Node):
         else:
             self.create_timer(0.5, self._navigate)
 
+        # With a floor, the robot stops at racks and walls (its bumper), and its lidar sees them.
+        self._walls = self._floor(clearance=0.0)
+        if self._walls is not None:
+            robot.floor = self._floor(clearance=robot.limits.radius)
         self._last = time.monotonic()
         self.create_timer(1 / PHYSICS_HZ, self._step)
         self.create_timer(1.0, self._publish_battery)
@@ -163,9 +168,12 @@ class SimNode(Node):
         msg.angle_min, msg.angle_max = -math.pi, math.pi
         msg.angle_increment = 2 * math.pi / 360
         msg.range_min, msg.range_max = 0.1, 12.0
-        # A 4 x 4 m room around the robot, enough to look real in the preview.
-        msg.ranges = [float(min(12.0, 2.0 / max(abs(math.cos(a)), abs(math.sin(a)))))
-                      for a in (msg.angle_min + i * msg.angle_increment for i in range(360))]
+        angles = [msg.angle_min + i * msg.angle_increment for i in range(360)]
+        if self._walls is not None:  # what's really around it: racks and walls, from the robot's centre
+            r = self.robot
+            msg.ranges = [float(self._walls.ray((r.x, r.y), r.theta + a, msg.range_max)) for a in angles]
+        else:  # no floor: a 4 x 4 m room around the robot, enough to look real in the preview
+            msg.ranges = [float(min(12.0, 2.0 / max(abs(math.cos(a)), abs(math.sin(a))))) for a in angles]
         self._scan_pub.publish(msg)
 
     def _publish_status(self) -> None:
@@ -193,12 +201,12 @@ class SimNode(Node):
             msg.feedback.distance_remaining = float(max(0.0, 4.0 * (1 - (now - self._goal_started) / NAV_RUN)))
             self._feedback_pub.publish(msg)
 
-    def _floor(self) -> Floor | None:
+    def _floor(self, clearance: float | None = None) -> Floor | None:
         path = os.environ.get("SIM_FLOOR")
         if not path:
             return None
         try:
-            return Floor.load(path)
+            return Floor.load(path) if clearance is None else Floor.load(path, clearance)
         except (OSError, ValueError, KeyError, TypeError) as exc:
             logger.warning("SIM_FLOOR %s unreadable, driving straight: %s", path, exc)
             return None
@@ -212,6 +220,9 @@ class SimNode(Node):
 
     def _take_goal(self, goal) -> GoalResponse:
         """Like Nav2's planner: a goal on a rack, a wall or outside the floor is turned down."""
+        if self.robot.localization_lost:
+            logger.info("goal turned down: localization lost")
+            return GoalResponse.REJECT
         if self._path(goal) is None:
             p = goal.pose.pose.position
             logger.info("goal %.1f, %.1f turned down: no path on open floor", p.x, p.y)
@@ -221,15 +232,29 @@ class SimNode(Node):
     def _drive_to(self, handle):
         """Along the planned path, stopping for a cancel. Runs in its own thread."""
         result = NavigateToPose.Result()
+        self._goal_seq = mine = getattr(self, "_goal_seq", 0) + 1  # a newer goal takes over, as in Nav2
         path = self._path(handle.request)
         if path is None:  # the robot moved since the goal came in, and there's no way now
             handle.abort()
             return result
-        while path:
+        q = handle.request.pose.pose.orientation
+        heading = 2 * math.atan2(q.z, q.w)
+        while path or abs(math.remainder(heading - self.robot.theta, 2 * math.pi)) > 0.02:
+            if self._goal_seq != mine:
+                handle.abort()
+                return result
             if handle.is_cancel_requested:
                 handle.canceled()
                 return result
+            if self.robot.localization_lost:  # like Nav2 losing its pose: the goal aborts, the robot stands
+                handle.abort()
+                return result
             if self._nav_paused:
+                time.sleep(0.1)
+                continue
+            if not path:  # there: turn to the goal's heading
+                turn = math.remainder(heading - self.robot.theta, 2 * math.pi)
+                self.robot.theta = math.remainder(self.robot.theta + max(-TURN_STEP, min(TURN_STEP, turn)), 2 * math.pi)
                 time.sleep(0.1)
                 continue
             (x, y), here = path[0], (self.robot.x, self.robot.y)

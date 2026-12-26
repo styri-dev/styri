@@ -22,7 +22,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, v3]  # v3: Styri 3.0, until it merges into main
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
@@ -49,6 +49,7 @@ jobs:
           cache-dependency-path: bridge/setup.py
       - run: pip install -e 'bridge[test]'
       - run: python3 ci/check_wording.py .
+      - run: python3 ci/check_colours.py  # colour is a robot's status only
       - run: pytest bridge
       - run: pytest sim/tests
         env:
@@ -64,9 +65,9 @@ jobs:
         working-directory: ui
         run: |
           # Allowed: XML namespace names, React's error-docs link, and links an
-          # operator can click to our docs (never loaded by the page).
+          # operator can click to our docs or pricing (never loaded by the page).
           if grep -ohE 'https?://[^"'"'"' )`]+' dist/index.html dist/assets/* \
-              | grep -vE '^http://www\.w3\.org/|^https://react\.dev/errors|^https://github\.com/styri-dev/styri' ; then
+              | grep -vE '^http://www\.w3\.org/|^https://react\.dev/errors|^https://github\.com/styri-dev/styri|^https://styri\.dev/pricing$' ; then
             echo "::error::Unexpected external URL in the UI bundle"; exit 1
           fi
 

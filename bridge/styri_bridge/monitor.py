@@ -8,6 +8,7 @@ activity log as they happen.
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from collections import deque
@@ -16,6 +17,8 @@ from typing import Any, Callable, Protocol
 
 from .mapping import NoItem, RobotMap, Rule, Value, convert, diag_lookup, extract, suggest
 from .mapping import from_env as mapping_from_env
+
+logger = logging.getLogger("styri_bridge")
 
 WAITING = "Waiting for first message."  # until the robot's first reading after Styri starts
 
@@ -28,7 +31,7 @@ MISSING_GRACE = 6.0  # seconds of discovery before a mapped topic counts as miss
 
 
 class Activity(Protocol):
-    def add(self, kind: str, msg: str, source: str) -> None: ...
+    def add(self, kind: str, msg: str, source: str, level: str | None = None) -> None: ...
 
 
 @dataclass
@@ -137,6 +140,9 @@ class Monitor:
         self._overall = None
         # Extra readers of a topic, beyond the tiles (the pose, a Nav2 goal's status).
         self.taps: dict[str, Callable[[Any], None]] = {}
+        # Every message as it arrives: (topic, raw, now). For an extension that keeps history; any thread,
+        # any rate, so a hook must be quick and must not raise.
+        self.on_raw: list[Callable[[str, object, float], None]] = []
         self._graph_announced = False
         self._no_robot_logged = False
         self._missing_logged: set[str] = set()
@@ -168,6 +174,11 @@ class Monitor:
             t.last = now
             t.count += 1
             t.raw = raw
+        for hook in self.on_raw:
+            try:
+                hook(name, raw, now)
+            except Exception:  # a hook must never cost the panel its data
+                logger.exception("on_raw hook")
 
     def mapped(self, name: str, msg: Any, now: float | None = None) -> None:
         """A decoded message (a ROS message, or a dict from the fake robot) on a mapped topic."""
@@ -283,7 +294,7 @@ class Monitor:
                 continue
             if level in (1, 2) and level > prev:
                 self.activity.add("warning", f"{name}: {message or ('error' if level == 2 else 'warning')}",
-                                  self.robot.diagnostics_topic)
+                                  self.robot.diagnostics_topic, level="fault" if level == 2 else "warn")
             elif level == 0 and prev in (1, 2):
                 self.activity.add("state", f"{name} back to OK", self.robot.diagnostics_topic)
             self._diag_levels[name] = level
@@ -374,7 +385,7 @@ class Monitor:
             msg = f"{v.label} {word} {_num(bound, v.unit)}" if bound is not None else f"{v.label} out of range"
         else:
             msg = f"{v.label}: {('true' if value else 'false') if v.kind == 'bool' else value}"
-        self.activity.add("warning", msg, source)
+        self.activity.add("warning", msg, source, level=level)
 
     def _mapping_rows(self, now: float, tiles: dict[str, dict]) -> list[dict]:
         """Each mapping and whether it's working, for the banner and the Configuration view."""

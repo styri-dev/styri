@@ -15,6 +15,8 @@ import ipaddress
 import json
 import logging
 import os
+import time
+from pathlib import Path
 from dataclasses import dataclass, field
 from http import HTTPStatus
 from typing import Awaitable, Callable
@@ -26,6 +28,7 @@ from websockets.datastructures import Headers
 from websockets.http11 import Request, Response
 
 from . import __version__, model, protocol
+from .holds import Holds
 from .audit import Activity, AuditLog
 from .config import Config
 from .model import RobotView
@@ -105,8 +108,8 @@ class _Tagged:
     def __init__(self, activity: Activity, name: str):
         self.activity, self.name = activity, name
 
-    def add(self, kind: str, msg: str, source: str) -> None:
-        self.activity.add(kind, f"{self.name} · {msg}", source)
+    def add(self, kind: str, msg: str, source: str, level: str | None = None) -> None:
+        self.activity.add(kind, f"{self.name} · {msg}", source, level=level)
 
 
 class BridgeServer:
@@ -133,6 +136,10 @@ class BridgeServer:
         self.sessions: set[Session] = set()
         self.view_gate: Callable[[Session], bool] | None = None  # None: anyone on the LAN may view
         self.http_gate: Callable[[Request], bool] | None = None
+        # Who is logged in on a session or an HTTP request. Control sets these; without it there are no logins.
+        self.logins = False
+        self.who: Callable[[Session], object | None] = lambda session: None
+        self.http_who: Callable[[Request], object | None] = lambda request: None
         self._loop: asyncio.AbstractEventLoop | None = None
         self._snapshots: dict[int, dict] = {}
         # Extension points (see extensions.py). Empty in Styri Core.
@@ -144,9 +151,17 @@ class BridgeServer:
         self.on_disconnect: list[Callable[[Session], None]] = []
         self.on_ros_node: list[Callable[[RobotView, object], None]] = []  # before the node spins
         self.on_fleet: list[Callable[[], None]] = []  # before each fleet message
+        self.on_fleet_built: list[Callable[[dict], None]] = []  # each fleet message, once built
         self.stop_all_run: dict | None = None  # the last Stop all, while it's worth showing
+        # Who is waiting behind whom, live. Kept next to the audit log, so it outlasts a restart.
+        kept = Path(cfg.audit_db).with_name("holds.json") if cfg.audit_db and cfg.audit_db != ":memory:" else None
+        self.holds = Holds(kept if kept is not None and kept.parent.is_dir() else None)
         self.background: list[Callable[[], Awaitable[None]]] = []
         self.on_shutdown: list[Callable[[], None]] = []
+        # What's running, as the log and Activity name it. An extension that ships its own version (Styri Pro)
+        # names itself, so a Pro panel doesn't report only the Core it's built on.
+        self.product = f"Styri v{__version__}"
+        self.started_line = f"styri v{__version__} started"
 
     # ---- outbound (any thread) ----------------------------------------
 
@@ -173,10 +188,10 @@ class BridgeServer:
         self.build_robots()
         async with serve(self._handler, self.cfg.host, self.cfg.port,
                          process_request=self._process_request, max_size=MAX_MESSAGE):
-            logger.info("Styri v%s on http://%s:%d", __version__, self.cfg.host, self.cfg.port)
+            logger.info("%s on http://%s:%d", self.product, self.cfg.host, self.cfg.port)
             if not self.static.available():
                 logger.warning("No UI build at %s; only the WebSocket is served", self.cfg.ui_dir)
-            self.activity.add("state", f"styri v{__version__} started", "styri-bridge")
+            self.activity.add("state", self.started_line, "styri-bridge")
             for problem in self.site.problems:
                 self.activity.add("warning", problem, "configuration")
             if self.cfg.mapping.error:
@@ -212,6 +227,23 @@ class BridgeServer:
                            "link": PRICING} for r in listed[self.robot_limit:]]
         for robot in self.not_shown:
             self.activity.add("warning", f"{robot['name']}: {robot['reason']}", "configuration")
+        for view in self.robots:
+            view.control_mode = self.start_mode(view)
+            view.run_by = self.start_run_by(view)
+
+    def start_run_by(self, view: RobotView) -> str | None:
+        """A robot's run_by label: styri.yaml's; control (control/service.py) adds an admin's change from the panel."""
+        return view.map.link.run_by
+
+    def start_mode(self, view: RobotView) -> str:
+        """The mode a robot starts in. Without control (a view-only panel) every robot listens;
+        control (control/service.py) replaces this with styri.yaml's mode and the panel's saved choice."""
+        return "listen"
+
+    @staticmethod
+    def file_mode(view: RobotView) -> str:
+        """The mode styri.yaml gives a robot."""
+        return view.map.link.mode
 
     def _tap(self, view: RobotView) -> None:
         """Have the robot's ROS topics feed its live model."""
@@ -274,10 +306,17 @@ class BridgeServer:
         for hook in self.on_fleet:
             hook()
         settings = self.cfg.mapping.settings
-        return {"type": "fleet", "site": settings.site_name, "not_shown": self.not_shown,
-                "broker": self.vda.status() if self.vda is not None else None, "stop_all": self._stop_all_progress(),
-                "robots": [model.describe(r, self._snapshots[r.index], self.site.graph, settings.max_off_graph)
-                           for r in self.robots if r.index in self._snapshots]}
+        message = {"type": "fleet", "site": settings.site_name, "not_shown": self.not_shown,
+                   "broker": self.vda.status() if self.vda is not None else None, "stop_all": self._stop_all_progress(),
+                   "robots": [model.describe(r, self._snapshots[r.index], self.site.graph, settings.max_off_graph)
+                              for r in self.robots if r.index in self._snapshots]}
+        self.holds.update(message["robots"], time.monotonic())
+        for hook in self.on_fleet_built:
+            try:
+                hook(message)
+            except Exception:  # an extension's trouble mustn't stop the panel
+                logger.exception("on_fleet_built hook")
+        return message
 
     def _stop_all_progress(self) -> dict | None:
         """Each robot's stop, for the Stop all banner. A status that has timed out stays as it ended."""
@@ -416,7 +455,7 @@ class BridgeServer:
             return {"type": "error", "error": str(exc)}
         if action in self.actions:
             return await self.actions[action](session, data)
-        self.audit.record("command_rejected", client=session.client, action=action[:64], reason="unknown command or control off")
+        self.audit.refuse(client=session.client, action=action[:64], reason="unknown command or control off")
         return {"type": "error", "action": action[:64], "error": READ_ONLY}
 
     async def _select(self, topic: str, robot: int = 0) -> dict:

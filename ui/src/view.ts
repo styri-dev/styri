@@ -11,17 +11,29 @@ export const VERDICT: Record<VerdictKey, { word: string; glyph: string }> = {
   fault: { word: "FAULT", glyph: "◆" },
   stale: { word: "STALE", glyph: "◌" },
   offline: { word: "OFFLINE", glyph: "⊘" },
-  waiting: { word: "WAITING", glyph: "◌" },
+  waiting: { word: "NO DATA YET", glyph: "◌" },
 };
 
 /** Until a robot's first message after Styri starts: not OK, just not known yet. */
 export const WAITING = "Waiting for first message";
 
+/** A robot with a task that stands still while another robot, which was moving, has stopped (the bridge's holds.py). */
+export const heldText = (behind: string) => `Waiting behind ${behind}`;
+
+/** Who paused it, when Styri knows. A robot in Listen was paused by the system that controls it: Styri sent nothing. */
+export function pausedBy(r: RobotModel): { short: string; long: string } {
+  if (r.paused_by) return { short: "Paused", long: `Paused by ${r.paused_by}, from Styri` };
+  if ((r.control_mode ?? "listen") === "listen") {
+    return { short: "Paused · not by Styri", long: "Paused by the system that controls it, not from Styri. This robot is in Listen: Styri sends it nothing." };
+  }
+  return { short: "Paused", long: "Paused, not from this panel" };
+}
+
 export const PROTOCOL = { ros2: "ROS 2", vda5050: "VDA 5050" } as const;
 
 export const HARDWARE_STOP: Partial<Record<StopStatus, string>> = {
-  no_reply: "No reply from robot — use the robot's own hardware stop",
-  not_confirmed: "Stop NOT confirmed: still moving — use the robot's own hardware stop",
+  no_reply: "No reply from robot — use the robot's own stop button",
+  not_confirmed: "Stop NOT confirmed: still moving — use the robot's own stop button",
 };
 const SHORT_UNCONFIRMED: Partial<Record<StopStatus, string>> = { no_reply: "No reply from robot", not_confirmed: "Stop NOT confirmed" };
 
@@ -79,19 +91,19 @@ const STEP_WORD: Record<string, string> = { sent: "Sent", accepted: "Accepted", 
 const LOOK: Record<string, Pick<CommandView, "label" | "glyph" | "tone"> & { spin?: boolean }> = {
   sent: { label: "Sent", glyph: "", tone: "text-2", spin: true },
   accepted: { label: "Accepted", glyph: "○", tone: "text-1" },
-  running: { label: "Running", glyph: "▸", tone: "link" },
-  done: { label: "Done", glyph: "✓", tone: "ok" },
-  refused: { label: "Refused by Styri", glyph: "⊘", tone: "warn" },
-  rejected: { label: "Rejected by robot", glyph: "▲", tone: "warn" },
-  failed: { label: "Failed", glyph: "◆", tone: "fault" },
-  not_confirmed: { label: "Not confirmed", glyph: "▲", tone: "warn" },
+  running: { label: "Running", glyph: "▸", tone: "text-1" },
+  done: { label: "Done", glyph: "✓", tone: "text-1" },
+  refused: { label: "Refused by Styri", glyph: "⊘", tone: "text-1" },
+  rejected: { label: "Rejected by robot", glyph: "▲", tone: "text-1" },
+  failed: { label: "Failed", glyph: "◆", tone: "text-1" },
+  not_confirmed: { label: "Not confirmed", glyph: "▲", tone: "text-1" },
   cancelled: { label: "Cancelled", glyph: "", tone: "text-3" },
   interrupted: { label: "Interrupted", glyph: "", tone: "text-3" },
   paused: { label: "Paused", glyph: "❚❚", tone: "text-2" },
 };
 const STOP_LOOK: Record<string, Pick<CommandView, "label" | "glyph" | "tone"> & { spin?: boolean }> = {
   sent: { label: "Stop sent…", glyph: "", tone: "text-1", spin: true },
-  stopped: { label: "Stopped", glyph: "■", tone: "ok" },
+  stopped: { label: "Stopped", glyph: "■", tone: "text-1" },
   no_reply: { label: "No reply", glyph: "◆", tone: "fault" },
   not_confirmed: { label: "Not confirmed", glyph: "◆", tone: "fault" },
   cant_confirm: { label: "Stop sent · can't confirm", glyph: "", tone: "text-2" },
@@ -117,8 +129,9 @@ export function commandView(status: string, steps: string[] | undefined, stop: b
   });
   if (failed) chain.push({ label: look.label, tone: look.tone, strong: true });
   const reached = passed.length - 1;
-  const live = status === "done" ? "var(--ok-500)" : status === "running" ? "var(--accent)" : "var(--text-2)";
-  const end = status === "failed" ? "var(--stop-500)" : "var(--caution-500)";
+  // Progress is neutral: colour is a robot's status, not a command's.
+  const live = status === "done" || status === "running" ? "var(--text-1)" : "var(--text-2)";
+  const end = "var(--text-1)";
   const bars = STEP.map((_, i) => (failed
     ? (i <= reached ? "var(--text-3)" : i === reached + 1 ? end : "var(--surface-3)")
     : (i <= reached ? live : "var(--surface-3)")));
@@ -140,6 +153,8 @@ export function verbOf(action: string, node: string | null | undefined, site: Si
     case "USER_ROLE": return "Role changed";
     case "USER_PASSWORD": return "Password reset";
     case "SWITCHES": return "Control settings";
+    case "SET_MODE": return "Mode changed";
+    case "SITE_ORDERS": return "Styri gives the orders";
     default: return action;
   }
 }
@@ -149,7 +164,7 @@ export function auditView(row: AuditRow, site: Site | undefined) {
   const p = (row.payload ?? {}) as Record<string, any>;
   const nodes = Array.isArray(p.nodes) ? p.nodes : [];
   const verb = verbOf(row.command, p.node ?? nodes[nodes.length - 1], site, p.point);
-  const status = row.status ?? (row.command === "TELEOP" || row.command === "GRAPH_SAVE" ? "done" : undefined);
+  const status = row.status ?? (["TELEOP", "GRAPH_SAVE", "SET_MODE", "SITE_ORDERS"].includes(row.command) ? "done" : undefined);
   const stop = row.command === "OPERATOR_STOP";
   const cmd = status ? commandView(status, row.steps, stop) : null;
   let note = row.reason ?? "";
@@ -157,6 +172,9 @@ export function auditView(row: AuditRow, site: Site | undefined) {
     note = p.seconds < 60 ? `${p.seconds} s` : `${Math.floor(p.seconds / 60)} min ${p.seconds % 60} s`;
   }
   if (row.command === "GRAPH_SAVE") note = `${p.nodes} nodes, ${p.edges} edges`;
+  if (row.command === "SET_MODE" && p.from) note = `${p.from} → ${p.to}${p.by ? ` (${p.by})` : ""}`;
+  if (row.command === "SITE_ORDERS") note = `${p.to ? "On: every robot in control" : "Off: every robot in listen"}`;
+  if (row.kind === "command_rejected" && (row.count ?? 1) > 1) note = `${row.count} attempts in this minute · ${note}`;
   if (row.command.startsWith("USER_") && p.name) note = `${p.name}${p.role ? ` → ${ROLE_LABEL[p.role as Role] ?? p.role}` : ""}`;
   if (stop && (status === "no_reply" || status === "not_confirmed")) note = HARDWARE_STOP[status as StopStatus]!;
   return { verb, cmd, note };
@@ -177,6 +195,9 @@ export interface RobotView {
   key: VerdictKey;
   word: string;
   glyph: string;
+  held: string | null; // waiting behind this robot
+  pausedText: { short: string; long: string } | null;
+  pauseNote: string; // a robot in Listen, paused by the system that controls it: said once, under its name
   health: "ok" | "warn" | "fault" | "unknown";
   unconfirmed: boolean;
   reason: string; // the robot's own reason
@@ -195,7 +216,7 @@ export interface RobotView {
   side: string; // the one line a narrow row has room for
   sideTone: "text-2" | VerdictKey;
   listVerdict: string;
-  vitals: Vital[]; // SPEED, CPU and whichever other is closest to its limit
+  vitals: Vital[]; // SPEED, CPU temp and whichever other is closest to its limit
   speed: string;
   cpu: { value: number; source: string | null; warn: boolean } | null;
   nextNode?: string;
@@ -235,8 +256,11 @@ export function robotView(r: RobotModel, env: RobotEnv): RobotView {
   const brokerDown = !!state.broker && !state.broker.connected;
   // Off the graph is a warning however healthy the robot says it is.
   // A protocol version Styri doesn't speak is a fault, online or not: nothing it reports is trusted.
-  const key: VerdictKey = r.unsupported ? "fault" : r.online === false ? "offline" : r.verdict === "WAITING" ? "waiting" : r.verdict === "OFFLINE" ? "stale"
+  const base: VerdictKey = r.unsupported ? "fault" : r.online === false ? "offline" : r.verdict === "WAITING" ? "waiting" : r.verdict === "OFFLINE" ? "stale"
     : r.verdict === "FAULT" ? "fault" : r.verdict === "WARNING" || r.off_graph != null ? "warn" : "ok";
+  // Waiting behind another robot is amber, whatever the robot itself says: it has work and isn't doing it.
+  const held = (base === "ok" || base === "warn") && r.waiting_behind ? r.waiting_behind : null;
+  const key: VerdictKey = held ? "warn" : base;
   const unconfirmed = stopFailed(r);
   const seenAgo = r.last_seen == null ? null : Math.max(0, now / 1000 - r.last_seen);
 
@@ -246,6 +270,7 @@ export function robotView(r: RobotModel, env: RobotEnv): RobotView {
   if (key === "offline") reason = offlineReason(r, brokerDown);
   if (key === "waiting") reason = WAITING;
   if (r.off_graph != null && !reason) reason = `Off graph — ${r.off_graph.toFixed(1)} m from the route.`;
+  if (held) reason = reason ? `${heldText(held)} · ${reason}` : heldText(held);
   const shownReason = unconfirmed ? HARDWARE_STOP[r.stop!]! : reason;
   const hasReason = !!shownReason;
 
@@ -259,7 +284,8 @@ export function robotView(r: RobotModel, env: RobotEnv): RobotView {
   const cv = c ? commandView(stopping ? r.stop! : c.status, c.steps, c.action === "OPERATOR_STOP") : null;
   const active = r.task.state === "active" || r.task.state === "paused";
   const prog = progressOf(r);
-  const progText = prog ? `${prog.done} of ${prog.total} nodes` : "";
+  const stopText = c?.action === "GOAL" && c.stop ? `stop ${c.stop[0]} of ${c.stop[1]}` : "";
+  const progText = [stopText, prog ? `${prog.done} of ${prog.total} nodes` : ""].filter(Boolean).join(" · ");
   let t1 = "No task", t2 = "";
   let tk: RobotView["tk"] = null;
   if (stopping) {
@@ -288,7 +314,7 @@ export function robotView(r: RobotModel, env: RobotEnv): RobotView {
     ? { value: cpuTile.value, source: cpuTile.source, warn: cpuTile.level !== "ok" } : null;
   const speedValue = r.velocity ? Math.abs(r.velocity.linear) : null;
   const vitals: Vital[] = [{ label: "SPEED", value: speedValue == null ? "—" : speedValue.toFixed(1), unit: "m/s" }];
-  if (cpu) vitals.push({ label: "CPU", value: cpu.value.toFixed(0), unit: "°C", warn: cpu.warn });
+  if (cpu) vitals.push({ label: "CPU temp", value: cpu.value.toFixed(0), unit: "°C", warn: cpu.warn });
   // Then whatever is closest to its limit: a value already flagged first, then the voltage.
   const min = state.hello?.min_voltage;
   const rest: Vital[] = (snap?.fields ?? []).filter((f) => typeof f.value === "number")
@@ -299,14 +325,16 @@ export function robotView(r: RobotModel, env: RobotEnv): RobotView {
   const battery = r.battery == null ? "—" : r.battery.toFixed(0);
   const short = unconfirmed ? SHORT_UNCONFIRMED[r.stop!]! : r.unsupported ? `Unsupported: ${r.unsupported}` : reason;
   return {
-    r, key, word: r.unsupported ? "UNSUPPORTED" : VERDICT[key].word, glyph: VERDICT[key].glyph,
+    r, key, word: r.unsupported ? "UNSUPPORTED" : held && base === "ok" ? "WAITING" : VERDICT[key].word, glyph: VERDICT[key].glyph,
+    held, pausedText: r.paused ? pausedBy(r) : null,
+    pauseNote: r.paused && !r.paused_by && (r.control_mode ?? "listen") === "listen" ? "Paused by the system that controls it, not from Styri" : "",
     health: key === "stale" || key === "offline" || key === "waiting" ? "unknown" : key,
     unconfirmed, reason, shownReason, hasReason, fresh, dim: key === "stale" || key === "offline" || key === "waiting", paused,
     driven: !!r.driver && r.driver !== env.name,
     stoppedNow: r.stop === "stopped",
     battery, batteryLow: r.battery != null && r.battery < 25,
     t1, tk, t2,
-    side: hasReason ? short : t1 + (tk ? ` · ${tk.label}` : ""),
+    side: hasReason ? short : r.paused && !r.paused_by && (r.control_mode ?? "listen") === "listen" ? "Paused by its own system, not Styri" : t1 + (tk ? ` · ${tk.label}` : ""),
     sideTone: hasReason ? (unconfirmed ? "fault" : key) : "text-2",
     listVerdict: hasReason ? short : "OK",
     vitals, speed: speedValue == null ? "—" : speedValue.toFixed(2), cpu,

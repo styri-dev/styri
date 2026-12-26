@@ -85,6 +85,8 @@ class StyriBridgeNode(Node):
                     os.environ.get("RMW_IMPLEMENTATION", "default"))
 
     def _discover(self) -> None:
+        # Taps added after the node started (an extension's, the joystick's lidar) are decoded from now on.
+        self._mapped = self.monitor.mapped_topics()
         scope = self.scope.rstrip("/") + "/" if self.scope else None
         # Hidden topics (an action's _action/status) only when mapped.
         graph = [(name, types[0]) for name, types in self.get_topic_names_and_types()

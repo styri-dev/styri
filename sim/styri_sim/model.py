@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from typing import Any
 
 # Status strings published on /robot_status.
 IDLE = "IDLE"
@@ -32,6 +33,7 @@ class Limits:
     linear_accel: float = 0.8  # m/s^2
     angular_accel: float = 3.0  # rad/s^2
     cmd_timeout: float = 0.5  # s, robot-side dead-man
+    radius: float = 0.3  # m, the footprint as a circle: it stops when that touches a rack or a wall
 
 
 @dataclass
@@ -48,7 +50,11 @@ class SimRobot:
     overheat: bool = False
     battery_sag: bool = False
     motor_fault: bool = False
+    localization_lost: bool = False  # it no longer knows where it is: goals abort, diagnostics say so
     silent_until: float = 0.0
+    # The floor it can't drive through (route.Floor, grown by the radius), and whether it's up against it.
+    floor: Any = None
+    bumped: bool = False
     # Internal
     _cmd: tuple[float, float] = (0.0, 0.0)
     _cmd_at: float = -1e9
@@ -61,7 +67,7 @@ class SimRobot:
 
     def inject_fault(self, fault: str, now: float) -> None:
         """Faults for testing: overheat, battery_sag, battery:<percent>, motor_fault,
-        silence:<seconds>, clear."""
+        localization_lost, silence:<seconds>, clear."""
         name, _, arg = fault.partition(":")
         if name == "overheat":
             self.overheat = True
@@ -71,10 +77,12 @@ class SimRobot:
             self.battery = max(0.0, min(1.0, float(arg) / 100))
         elif name == "motor_fault":
             self.motor_fault = True
+        elif name == "localization_lost":
+            self.localization_lost = True
         elif name == "silence":
             self.silent_until = now + float(arg or 10)
         elif name == "clear":
-            self.overheat = self.battery_sag = self.motor_fault = False
+            self.overheat = self.battery_sag = self.motor_fault = self.localization_lost = False
             self.silent_until = 0.0
         else:
             raise ValueError(f"unknown fault: {fault}")
@@ -93,8 +101,14 @@ class SimRobot:
         self.v = _approach(self.v, tv, self.limits.linear_accel * dt)
         self.w = _approach(self.w, tw, self.limits.angular_accel * dt)
         self.theta = _wrap(self.theta + self.w * dt)
-        self.x += self.v * math.cos(self.theta) * dt
-        self.y += self.v * math.sin(self.theta) * dt
+        x = self.x + self.v * math.cos(self.theta) * dt
+        y = self.y + self.v * math.sin(self.theta) * dt
+        # Like a real base's bumper: a move that would put it into a rack or a wall doesn't happen. One that
+        # starts inside (placed there) may go anywhere, so it can get out. Turning on the spot is always free.
+        if self.floor is not None and not self.floor.free((x, y)) and self.floor.free((self.x, self.y)):
+            self.v, self.bumped = 0.0, True
+        else:
+            self.x, self.y, self.bumped = x, y, False
 
         # ~6 h idle, ~1.5 h driving flat out.
         drain = 4.6e-5 + 1.4e-4 * (abs(self.v) / self.limits.max_linear)
@@ -131,4 +145,5 @@ class SimRobot:
             ("lidar_front", 0, "OK", {"rate_hz": "10.0"}),
             ("motor_left", 0, "OK", {}),
             ("motor_right", 2 if self.motor_fault else 0, "Overcurrent" if self.motor_fault else "OK", {}),
+            ("localization", 2 if self.localization_lost else 0, "Localization lost" if self.localization_lost else "OK", {}),
         ]

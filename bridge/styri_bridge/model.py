@@ -25,6 +25,9 @@ COMMAND_STEPS = ("sent", "accepted", "running", "done")
 ORDER_ERRORS = ("orderError", "orderUpdateError", "validationError", "noRouteError")  # VDA 5050: it won't run this order
 # action_msgs/GoalStatus: accepted, executing and canceling count as active.
 NAV2_STATES = {1: "active", 2: "active", 3: "active", 4: "done", 5: "idle", 6: "failed"}
+# Said wherever a command to a listen robot is refused: on the panel, in the audit log, by a sink.
+LISTEN_ONLY = "Listen only: another system controls this robot. Styri sends it nothing."
+NO_CONTROLS = {"can_teleop": False, "can_waypoint": False, "can_pause": False, "can_cancel": False, "can_stop": False}
 
 
 @dataclass
@@ -42,6 +45,7 @@ class Command:
     status: str = "sent"       # a step, or rejected, failed, cancelled, not_confirmed; a stop's own words for a stop
     steps: list = field(default_factory=lambda: ["sent"])
     reason: str | None = None
+    stop: tuple | None = None  # a route: (the stop it's heading for, how many), counting from 1
 
 
 @dataclass
@@ -85,6 +89,10 @@ class RobotView:
     monitor: Monitor
     live: Live = field(default_factory=Live)
     stop_logged: str | None = None  # the last stop status the Activity log heard about
+    # listen or control. Listen unless styri.yaml (with control on) or an admin says control.
+    # Every way out checks it: the control service, the VDA 5050 client and the ROS 2 sink.
+    control_mode: str = "listen"
+    run_by: str | None = None  # the label: styri.yaml's, or an admin's from the panel. Never changes who may command it.
 
     @property
     def map(self) -> RobotMap:
@@ -117,6 +125,15 @@ def capabilities(robot: RobotMap, live: Live) -> dict:
             "can_pause": {"startPause", "stopPause"} <= allowed, "can_cancel": "cancelOrder" in allowed,
             # Operator stop stays on whatever the factsheet says: the vehicle may still honor it.
             "can_stop": bool({"startPause", "cancelOrder"} & set(link.instant_actions))}
+
+
+def controlled(view: RobotView) -> bool:
+    return view.control_mode == "control"
+
+
+def allowed(view: RobotView) -> dict:
+    """What may be sent to this robot now: nothing at all to a listen robot."""
+    return capabilities(view.map, view.live) if controlled(view) else dict(NO_CONTROLS)
 
 
 def overlay_health(view: RobotView, snap: dict) -> None:
@@ -247,15 +264,51 @@ def describe_command(cmd: Command | None) -> dict | None:
     if cmd is None:
         return None
     return {"id": cmd.row, "action": cmd.action, "user": cmd.user, "at": cmd.at, "node": cmd.node, "point": cmd.point,
-            "status": cmd.status, "steps": cmd.steps, "reason": cmd.reason}
+            "status": cmd.status, "steps": cmd.steps, "reason": cmd.reason, "stop": list(cmd.stop) if cmd.stop else None}
 
 
 def off_graph(view: RobotView, pose: dict | None, graph: Graph | None, limit: float) -> float | None:
     """How far a vehicle on the graph's orders is from its route, in metres. ROS 2 robots plan their own way."""
     if view.map.link.protocol != "vda5050" or graph is None or pose is None:
         return None
+    if other_map(view.map.link.protocol, pose, graph):
+        return None  # on another map: its x/y say nothing about this site's route
     off = graph.off_graph(pose["x"], pose["y"], limit)
     return None if off is None else round(off, 1)
+
+
+def other_map(protocol: str, pose: dict | None, graph: Graph | None) -> str | None:
+    """The map a robot reports, when it isn't the site's: the panel lists it instead of drawing it on the floor plan.
+
+    VDA 5050: the site's maps are the map ids its graph uses; with no graph, every map is the site's.
+    ROS 2: the site's frame is `map` (a namespaced one like `amr01/map` too), the frame Styri sends goals in.
+    A robot that reports no map is on the site's, as before.
+    """
+    map_id = str((pose or {}).get("map_id") or "").strip()
+    if not map_id:
+        return None
+    if protocol == "ros2":
+        frame = map_id.strip("/")
+        return None if frame == "map" or frame.endswith("/map") else map_id
+    maps = graph.maps() if graph is not None else set()
+    return None if not maps or map_id in maps else map_id
+
+
+RUN_BY_STYRI = "Styri"
+RUN_BY_NOT_SET = "Not set"
+
+
+def run_by_shown(mode: str, run_by: str | None) -> str:
+    """What the panel shows as "Run by": Styri gives a robot in control its orders, whatever the label says;
+    a robot in listen shows its label, or Not set."""
+    if mode == "control":
+        return RUN_BY_STYRI
+    return run_by or RUN_BY_NOT_SET
+
+
+def run_by_conflict(mode: str, run_by: str | None) -> bool:
+    """A robot in listen whose label says Styri: Styri sends it nothing, so the label is wrong, or the mode is."""
+    return mode != "control" and (run_by or "").strip().casefold() == RUN_BY_STYRI.casefold()
 
 
 def describe(view: RobotView, snap: dict, graph: Graph | None = None, off_limit: float = 2.0) -> dict:
@@ -272,10 +325,13 @@ def describe(view: RobotView, snap: dict, graph: Graph | None = None, off_limit:
         "last_seen": None if age is None else round(time.time() - age, 1), "stale": is_stale(view, snap),
         "online": live.online, "pose": pose, "velocity": live.velocity, "driving": live.driving, "paused": live.paused,
         "paused_by": live.paused_by if live.paused else None, "driver": live.driver,
-        "off_graph": off_graph(view, pose, graph, off_limit), "mode": live.mode, "load": live.load,
+        "off_graph": off_graph(view, pose, graph, off_limit), "other_map": other_map(robot.link.protocol, pose, graph),
+        "mode": live.mode, "load": live.load,
         "task": {"id": live.task_id, "state": "paused" if live.paused and live.task_state == "active" else live.task_state,
                  "last_node": live.last_node, "route": live.route, "nodes_total": live.route_total},
-        "capabilities": capabilities(robot, live),
+        "control_mode": view.control_mode, "capabilities": allowed(view),
+        "run_by": view.run_by, "run_by_shown": run_by_shown(view.control_mode, view.run_by),
+        "run_by_conflict": run_by_conflict(view.control_mode, view.run_by),
         "limits": {"max_linear": robot.link.max_linear, "max_angular": robot.link.max_angular}, "points": [p[0] for p in robot.link.points],
         "vehicle_stop": live.vehicle_stop, "unsupported": live.unsupported, "factsheet": live.factsheet, "stop": stop_status(view),
         "stop_at": live.stop_at, "command": describe_command(live.command),

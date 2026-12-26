@@ -14,6 +14,7 @@ vda:
 robots:
   - name: amr-01
     protocol: ros2
+    mode: control         # Styri may command it (the default is listen)
     namespace: /amr01
     cmd_vel: /amr01/cmd_vel
     nav2_action: /amr01/navigate_to_pose
@@ -26,6 +27,7 @@ robots:
       - {name: Bay 3, x: 6, y: 4}
   - name: agv-07
     protocol: vda5050
+    mode: control         # Styri may command it (the default is listen)
     vendor: Acme
     model: Carrier 100
     manufacturer: acme
@@ -34,6 +36,7 @@ robots:
     password_env: AGV07_PASS
   - name: agv-08
     protocol: vda5050
+    mode: control         # Styri may command it (the default is listen)
     vendor: Acme
     model: Carrier 100
     manufacturer: acme

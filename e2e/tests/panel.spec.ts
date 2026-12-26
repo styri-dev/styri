@@ -55,7 +55,11 @@ test("low battery raises a warning and logs it", async ({ page }) => {
   await expect(tile(page, "BATTERY")).toContainText("▲ BATTERY");
 
   await page.getByRole("link", { name: "Activity" }).click();
-  await expect(page.locator(".arow[data-kind=warning]").first()).toContainText("Battery below 25 %");
+  const low = page.locator(".arow[data-kind=warning]", { hasText: "Battery below 25 %" }).first();
+  await expect(low).toBeVisible();
+  // A robot's own warning: amber ▲ Warning, its status colour.
+  await expect(low.locator('[data-level="warn"]')).toHaveText("▲Warning");
+  await expect(low.locator('[data-level="warn"]')).toHaveClass(/tone-warn/);
   await expect(page.getByText("Robot status changed OK → WARNING").first()).toBeVisible();
 
   fault("battery:90");
@@ -68,7 +72,13 @@ test("a diagnostics error is a fault", async ({ page }) => {
   fault("motor_fault");
   await expect(hero(page)).toHaveAttribute("data-health", "fault");
   await expect(hero(page)).toContainText("motor_right reports Overcurrent.");
+  // In Activity: an error is a fault, red ◆ Fault, not an amber warning.
+  await page.getByRole("link", { name: "Activity" }).click();
+  const line = page.locator(".arow", { hasText: "motor_right: Overcurrent" }).first();
+  await expect(line.locator('[data-level="fault"]')).toHaveText("◆Fault");
+  await expect(line.locator('[data-level="fault"]')).toHaveClass(/tone-fault/);
   fault("clear");
+  await detail(page);
   await expect(hero(page)).toHaveAttribute("data-health", "ok");
 });
 
@@ -85,20 +95,27 @@ test("a silent robot goes stale, then recovers", async ({ page }) => {
 
 test("activity log filters and exports CSV", async ({ page }) => {
   await page.getByRole("link", { name: "Activity" }).click();
+  // Browsers connecting and disconnecting are there only with "Show connections".
+  await expect(page.locator(".arow", { hasText: "Browser connected" })).toHaveCount(0);
+  await page.getByTestId("show-connections").check();
+  await expect(page.locator(".arow", { hasText: "Browser connected" }).first()).toBeVisible();
+  await page.getByTestId("show-connections").uncheck();
   await page.getByLabel("Status").selectOption("problems");
   const kinds = await page.locator(".arow[data-kind]").evaluateAll((rows) => rows.map((r) => r.getAttribute("data-kind")));
   expect(kinds.length).toBeGreaterThan(0);
   expect(new Set(kinds)).toEqual(new Set(["warning"]));
 
   await page.getByLabel("Status").selectOption("all");
+  await page.getByTestId("export").click();
   const [download] = await Promise.all([
     page.waitForEvent("download"),
-    page.getByRole("button", { name: "Export CSV" }).click(),
+    page.getByRole("menuitem", { name: "CSV" }).click(),
   ]);
   const csv = await readFile((await download.path())!, "utf8");
   expect(csv.split("\n")[0]).toBe('"timestamp","type","event","source"');
   expect(csv).toContain('"warning","Battery below 25 %","/battery_state"');
-  expect(csv).toMatch(/"state","styri v[\d.]+ started"/);
+  // A release candidate too (3.0.0-rc.3); on Styri Pro, its own version and then Core's.
+  expect(csv).toMatch(/"state","(styri|Styri Pro) v\d+\.\d+\.\d+(-[\w.]+)? started( \(Core v\d+\.\d+\.\d+(-[\w.]+)?\))?"/);
 });
 
 test("with control off there are no control buttons", async ({ page }) => {
@@ -134,6 +151,16 @@ test("view-only refuses control commands and the robot stays put", async ({ page
   const after = pose();
   expect(after.v).toBe(0);
   expect(Math.hypot(after.x - before.x, after.y - before.y)).toBeLessThan(0.01);
+});
+
+test("Incidents previews what Pilot adds, and records nothing in Core", async ({ page }) => {
+  await page.goto("/#incidents");
+  const box = page.getByTestId("incidents-locked");
+  await expect(box.getByTestId("incidents-pilot")).toContainText("Incidents and replay · Pilot");
+  await expect(box.getByTestId("incidents-noticed")).toHaveText(/^(Styri noticed \d+ stops? today\.|No stops today\.)$/);
+  await expect(box).toContainText("Second-by-second replay of every robot");
+  await expect(box).toContainText("$3,600 / YEAR · UP TO 20 ROBOTS · RUNS OFFLINE");
+  await expect(box.getByRole("link", { name: "Start a Pilot" })).toHaveAttribute("href", "https://styri.dev/pricing");
 });
 
 test("the panel never requests anything from another origin", async ({ page, baseURL }) => {

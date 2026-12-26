@@ -10,12 +10,14 @@ HttpOnly cookie (GET /api/session).
 from __future__ import annotations
 
 import base64
+import functools
 import hashlib
 import hmac
 import json
 import os
 import re
 import secrets
+import threading
 import time
 from collections import defaultdict
 from dataclasses import dataclass
@@ -73,7 +75,7 @@ def _key(token: str) -> str:
 def write_private(path: Path, text: str) -> None:
     """Whole or not at all, readable only by Styri."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
+    tmp = path.with_name(f"{path.name}.{secrets.token_hex(4)}.tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as out:
         out.write(text)
@@ -93,6 +95,15 @@ class AccountError(ValueError):
     """Not allowed. The message is for the person doing it."""
 
 
+def _one_at_a_time(method):
+    """One password check or account change at a time: they share users.json, and each check needs 16 MiB."""
+    @functools.wraps(method)
+    def locked(self, *args, **kwargs):
+        with self._lock:
+            return method(self, *args, **kwargs)
+    return locked
+
+
 class Accounts:
     def __init__(self, path: str | None, session_hours: float = 8.0, env: dict | None = None,
                  clock=time.monotonic):
@@ -102,6 +113,7 @@ class Accounts:
         self.clock = clock
         self._users: dict[str, dict] = {}
         self._stamp: int | None = None
+        self._lock = threading.RLock()  # sign-ins and account changes run in worker threads: one at a time
         self._load()
         self._migrate()
         if env.get("STYRI_ADMIN_PASSWORD"):
@@ -175,6 +187,7 @@ class Accounts:
             raise AccountError(f"no user {str(name)[:32]}")
         return self._users[name]
 
+    @_one_at_a_time
     def add(self, name: object, password: object, role: object) -> None:
         self._fresh()
         if not isinstance(name, str) or not NAME.fullmatch(name):
@@ -184,6 +197,7 @@ class Accounts:
         self._users[name] = {"hash": hash_password(self._password(password)), "role": self._role(role)}
         self._save()
 
+    @_one_at_a_time
     def setup(self, password: object) -> None:
         """First run only."""
         if not self.needs_setup:
@@ -194,12 +208,14 @@ class Accounts:
         if entry["role"] == ADMIN and self._admins() == 1:
             raise AccountError("this is the last admin: make someone else an admin first")
 
+    @_one_at_a_time
     def remove(self, name: str) -> None:
         self._keep_an_admin(self._existing(name))
         del self._users[name]
         self._save()
         self._end_sessions(name)
 
+    @_one_at_a_time
     def set_role(self, name: str, role: object) -> None:
         entry = self._existing(name)
         if self._role(role) != ADMIN:
@@ -207,6 +223,7 @@ class Accounts:
         entry["role"] = role
         self._save()
 
+    @_one_at_a_time
     def set_password(self, name: str, password: object) -> None:
         self._existing(name)["hash"] = hash_password(self._password(password))
         self._save()
@@ -221,6 +238,7 @@ class Accounts:
         """Seconds until this client may try again; 0 if it may."""
         return max(0.0, self._failures[client][1] - self.clock())
 
+    @_one_at_a_time
     def check(self, client: str, name: str, password: str) -> User | None:
         self._fresh()
         entry = self._users.get(name)

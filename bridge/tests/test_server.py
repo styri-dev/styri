@@ -32,7 +32,7 @@ def test_everything_but_reads_is_refused(msg):
         await ws.close()
 
     audit = run_bridge(t)
-    assert [r[5] for r in audit.rows() if r[2] == "command_rejected"] == [msg["action"]]
+    assert [r["command"] for r in audit.commands(every=True) if r["kind"] == "command_rejected"] == [msg["action"]]
 
 
 def test_garbage_is_an_error_not_a_crash():
