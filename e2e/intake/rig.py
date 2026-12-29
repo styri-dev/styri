@@ -24,6 +24,7 @@ import time
 from pathlib import Path
 
 import paho.mqtt.client as paho
+import pytest
 import yaml
 from websockets.sync.client import connect
 
@@ -94,6 +95,12 @@ class Mosquitto:
 
 
 MAKE = os.environ.get("INTAKE_BROKER", "mosquitto")
+
+
+def no_dots(*levels: str) -> None:
+    """RabbitMQ keeps topics with dots for slashes, so a name with a dot in it is two levels to it, for any reader."""
+    if MAKE == "rabbitmq" and any("." in x for x in levels):
+        pytest.skip("RabbitMQ can't carry a topic level with a dot in it")
 
 
 def Broker(users: dict | None = None, tls: "Certs | None" = None, port: int | None = None):  # noqa: N802 (it makes one)

@@ -37,7 +37,8 @@ def test_clocks_that_drift_further_and_further(make):
             assert r["pose"]["x"] >= was[n], "it went backwards on the map"
             was[n] = r["pose"]["x"]
         offsets.append(styri.robot("fast")["intake"]["clock_offset"])
-    assert offsets == sorted(offsets) and abs(offsets[-1] - 600) < 30, offsets[-5:]
+    # Growing all along; a message a moment longer on its way moves the measure by tenths of a second.
+    assert all(b > a - 1 for a, b in zip(offsets, offsets[1:])) and abs(offsets[-1] - 600) < 30, offsets[-5:]
     for n in ("fast", "slow"):
         assert any("clock" in w and "10 min" in w for w in styri.robot(n)["warnings"]), styri.robot(n)["warnings"]
     assert not styri.robot("true")["warnings"]

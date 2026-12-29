@@ -357,7 +357,8 @@ listens under `interface` only.
 **Tested brokers.** Mosquitto, EMQX 5.8, HiveMQ CE 2025.5, RabbitMQ 4.1 with its MQTT plugin and VerneMQ 2.2. Mosquitto
 leaves out topics a login may not read without saying so: a robot that says it's online and sends no state gets a warning
 that names the login. RabbitMQ doesn't deliver retained messages to Styri's subscription, so a robot shows with its next
-state, not at once.
+state, not at once. It also can't carry a dot inside a topic level: a robot whose manufacturer, serial or version level
+has one (`acme.robots`, `v2.1`) never shows through it. Change the name on the robot, or use another broker.
 
 **The node graph** is a JSON file:
 

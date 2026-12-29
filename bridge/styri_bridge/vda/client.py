@@ -69,6 +69,8 @@ FOUND_LOGGED = 10  # of those, how many get an Activity line of their own
 SETTLE = 10.0  # seconds: a broker that drops Styri sooner after the wide subscription gets the narrow one
 HUNG_UP_AFTER = 0.2    # before coming back to a broker that closed the connection over one topic
 REFUSED_PAUSE = 0.1
+BLAME = 2.0  # seconds: a connection that goes this long after a refused topic went for another reason
+AGAIN = (5.0, 300.0)  # seconds before refused topics are asked for again, doubling from the first to the last
 MAX_HANG_UPS = 100     # after this many, no more asking robot by robot
 SILENT_AFTER = 45.0  # seconds a robot may say it's ONLINE and send no state before that's worth a word
 ORDERS = ("order", "instantActions")  # what a master sends: read back, for robots in Control, to notice a second one
@@ -141,6 +143,7 @@ class VdaClient:
         self._granted: set[str] = set()  # subscriptions the broker has said yes to
         self._closes: set[str] = set()  # topics a broker hangs up over, instead of saying no: not asked for again
         self._asking: str | None = None  # the subscription being made
+        self._refused_at = 0.0
         self._refused: str | None = None  # the last one turned down, until another is allowed
         self._scanning = False  # states are asked for twice over: under Styri's interface name and under any
         self._pairs = False  # and this broker sends one copy for each, as MQTT lets it (EMQX does, Mosquitto doesn't)
@@ -204,7 +207,7 @@ class VdaClient:
         failures, said = 0, None
         while True:
             self._subscribed_at = None
-            scan = None
+            scan = again = None
             try:
                 async with aiomqtt.Client(identifier=self.client_id, keepalive=KEEPALIVE, socket_options=AT_ONCE, **self._client_args()) as client:
                     self.mqtt, self.connected, failures, said = client, True, 0, None
@@ -218,6 +221,8 @@ class VdaClient:
                     self._subscribed_at = time.monotonic()
                     if self.watch_others:
                         scan = asyncio.create_task(self._scan(client))
+                    if self.denied:
+                        again = asyncio.create_task(self._ask_again(client))
                     async for message in client.messages:
                         try:
                             self.on_message(str(message.topic), message.payload, bool(message.retain))
@@ -251,13 +256,14 @@ class VdaClient:
                     v.offline_at = None  # the broker went, not the robot: its next message says it's there
                 await asyncio.sleep(RECONNECT_AFTER)
             finally:
-                if scan is not None:
-                    scan.cancel()
+                for task in filter(None, (scan, again)):
+                    task.cancel()
 
     def _hung_up(self) -> bool:
         """Did the broker close the connection over a topic this login may not read? Some do, with or without a no first.
         Then Styri comes straight back without that topic. Nothing was lost, so no robot is called offline."""
-        topic, asking = self._refused, self._asking
+        topic = self._refused if time.monotonic() - self._refused_at < BLAME else None
+        asking = self._asking
         self._refused = self._asking = None
         if topic is None and asking is not None:
             self._doubts[asking] += 1  # once may have been the network
@@ -281,7 +287,7 @@ class VdaClient:
             gone.result()  # raises what the connection ended with
             raise aiomqtt.MqttError("The connection closed while subscribing")
         refused = refused_topics(asked.result())
-        self._asking, self._refused = None, topic if refused else None
+        self._asking, self._refused, self._refused_at = None, topic if refused else None, time.monotonic()
         (self._granted.discard if refused else self._granted.add)(topic)
         if refused:
             await asyncio.sleep(REFUSED_PAUSE)  # if it hangs up over this, let that show before the next topic gets the blame
@@ -311,12 +317,36 @@ class VdaClient:
             for kind in ORDERS:  # nice to have: a login that may not read these still sees another system's order in the state
                 await self._ask(client, f"{self.settings.interface}/+/+/+/{kind}")
 
-    async def _robot_by_robot(self, client, kind: str) -> list[str]:
+    async def _ask_again(self, client) -> None:
+        """A broker may open its port before its access rules have loaded (VerneMQ), and people correct a login's rights:
+        what was refused is asked for again, at once and then less and less often. Never what a broker hung up over."""
+        wait, last = AGAIN
+        while self.denied:
+            await asyncio.sleep(wait)
+            wait = min(2 * wait, last)
+            still = {}
+            try:
+                for kind, names in self.denied.items():
+                    if not await self._ask(client, f"{self.settings.interface}/+/+/+/{kind}"):
+                        without = await self._robot_by_robot(client, kind, names)
+                        if without:
+                            still[kind] = without
+            except aiomqtt.MqttError:  # the connection went: run() deals with it
+                return
+            if still != self.denied:
+                self.denied = still
+                self.trouble = denied(self.settings.interface, still, len(self.vehicles)) if still else None
+                self.activity.add("warning" if still else "connection",
+                                  self.trouble.line() if still else "The MQTT broker lets Styri read every VDA 5050 topic now", "vda")
+
+    async def _robot_by_robot(self, client, kind: str, only: list[str] | None = None) -> list[str]:
         """This topic was refused for all robots at once: a login may still have the right to some, one by one.
         Returns the names of those it hasn't."""
         i = self.settings.interface
         without = []
         for (manufacturer, serial), v in self.vehicles.items():
+            if only is not None and v.view.name not in only:
+                continue
             own = [f"{i}/{major}/{manufacturer}/{serial}/{kind}" for major in ("+", "v2", "v1")]
             if len(self._closes) > MAX_HANG_UPS:  # this broker hangs up over each no: only what it said yes to before
                 own = [topic if topic in self._granted else "" for topic in own]

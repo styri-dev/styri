@@ -21,6 +21,8 @@ import tempfile
 from pathlib import Path
 from xml.sax.saxutils import escape
 
+import paho.mqtt.client as paho
+
 from rig import _listening, free_port, until
 
 
@@ -215,6 +217,31 @@ class RabbitMq(Other):
 
 
 class VerneMq(Other):
+    def ready(self) -> bool:
+        """Its port opens before its access rules have loaded. Until then it refuses everyone everything."""
+        if getattr(self, "early", False):
+            return True
+        user, (password, _) = next(iter(self.users.items())) if self.users else (None, (None, None))
+        said, client = [], paho.Client(paho.CallbackAPIVersion.VERSION2)
+        if user:
+            client.username_pw_set(user, password)
+            topic = next(t for a, t in rules(self.users[user][1]) if a != "write")
+        else:
+            topic = "uagv/#"
+        if self.tls:
+            client.tls_set(self.tls.ca)
+        client.on_connect = lambda c, _u, _f, code, _p: said.append(False) if code.is_failure else c.subscribe(topic)
+        client.on_subscribe = lambda _c, _u, _m, codes, _p: said.append(not codes[0].is_failure)
+        try:
+            client.connect("127.0.0.1", self.port)
+            client.loop_start()
+            until(lambda: said, 3)
+            client.loop_stop()
+            client.disconnect()
+        except OSError:
+            return False
+        return bool(said and said[0])
+
     def write(self) -> None:
         for name in ("data", "log", "etc"):
             (self.dir / name).mkdir()

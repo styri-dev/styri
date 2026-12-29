@@ -2,7 +2,7 @@
 
 import pytest
 
-from rig import Broker, Styri, Vehicle, robot, site
+from rig import Broker, Styri, Vehicle, no_dots, robot, site
 
 
 @pytest.mark.parametrize("interface", ["uagv", "vda5050", "site/hall-2/uagv", "My Site", "/uagv"])
@@ -15,6 +15,7 @@ def test_the_configured_interface_name(make, interface):
 
 @pytest.mark.parametrize("major", ["v2", "V2", "2", "v2.1", "2.1.0"])
 def test_the_version_level_as_vendors_write_it(make, major):
+    no_dots(major)
     broker = make(Broker())
     styri = make(Styri(site(broker.port, robot("a", "S1"))))
     make(Vehicle(broker.port, "S1", major=major)).every(0.3)
@@ -24,6 +25,7 @@ def test_the_version_level_as_vendors_write_it(make, major):
 
 @pytest.mark.parametrize("maker,serial", [("Acme Robotics GmbH", "SN 0001"), ("ACME", "sn-1"), ("Ácme_Röbotics", "0001"), ("acme.robots", "a:b")])
 def test_manufacturers_with_spaces_and_mixed_case(make, maker, serial):
+    no_dots(maker, serial)
     broker = make(Broker())
     styri = make(Styri(site(broker.port, robot("a", serial, maker))))
     make(Vehicle(broker.port, serial, maker)).every(0.3)
