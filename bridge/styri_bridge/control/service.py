@@ -30,8 +30,8 @@ from urllib.parse import parse_qs, urlsplit
 from websockets.exceptions import ConnectionClosed
 
 from ..mapping import MODES, clean_run_by
-from ..model import (COMMAND_STEPS, LISTEN_ONLY, Command, RobotView, advance, allowed, controlled, held_goal_step,
-                     is_stale, next_step, stop_over, stop_sent, to_site)
+from ..model import (COMMAND_STEPS, Command, RobotView, advance, allowed, controlled, held_goal_step,
+                     is_stale, listen_only, next_step, refusal, stop_over, stop_sent, to_site)
 from ..server import MAX_MESSAGE, MAX_MESSAGE_LOGGED_IN, BridgeServer, Session, peer_ip
 from ..sitemap import Graph, GraphError
 from . import commands
@@ -125,6 +125,7 @@ class Control:
         if self.vda is not None:
             self.vda.control = self.switches.control
             self.vda.on_refused = self._sink_refused
+            self.vda.on_listen_only = self._listen_only
         b.routes["/api/session"] = self._set_cookie
         b.routes["/api/logout"] = self._clear_cookie
         b.routes["/audit.jsonl"] = self._export
@@ -183,7 +184,7 @@ class Control:
 
     def _sink_refused(self, view: RobotView, what: str) -> None:
         """The last line: a sink was asked to send to a listen robot. Never expected; logged if it happens."""
-        self.audit.refuse(action=what, robot=view.id, reason=LISTEN_ONLY, source="sink")
+        self.audit.refuse(action=what, robot=view.id, reason=refusal(view), source="sink")
         logger.warning("Refused to send %s to %s: it's in listen mode", what, view.name)
 
     def _sink(self, view: RobotView):
@@ -467,6 +468,8 @@ class Control:
             return self._reject(session, "SET_MODE", f"no robot {str(robot)[:64]!r} on this panel", robot, payload)
         if mode not in MODES:
             return self._reject(session, "SET_MODE", "Mode is listen or control.", view.id, payload)
+        if mode == "control" and listen_only(view):
+            return self._reject(session, "SET_MODE", f"{listen_only(view)}.", view.id, payload)
         if mode == view.control_mode:
             return {"type": "ack", "action": "SET_MODE", "robot": view.id, "note": f"Already {mode}. Nothing changed."}
         self._change_mode(session, user.name, view, mode)
@@ -500,6 +503,14 @@ class Control:
         self.bridge.publish_threadsafe(self.bridge.fleet())
         return {"type": "ack", "action": "SET_RUN_BY", "robot": view.id}
 
+    def _listen_only(self, view: RobotView) -> None:
+        """The robot's protocol version turned out to be one Styri may only listen to: kept, so a restart doesn't
+        start it in control again, and in the audit log, as Styri's own doing: nobody pressed anything."""
+        self._hand_over(view)
+        self.modes.set(view.name, "listen", self.bridge.file_mode(view))
+        self.audit.record("command", user="Styri", action="SET_MODE", robot=view.id,
+                          payload={"from": "control", "to": "listen", "by": listen_only(view)})
+
     def _change_mode(self, session: Session, who: str, view: RobotView, mode: str, by: str | None = None) -> None:
         """One robot into listen or control, kept, and in the audit log: who, when, from and to."""
         old = view.control_mode
@@ -522,7 +533,8 @@ class Control:
         if not isinstance(on, bool):
             return self._reject(session, "SITE_ORDERS", "Turn it on or off.", payload={"on": on})
         mode = "control" if on else "listen"
-        changed = [v for v in self.bridge.robots if v.control_mode != mode]
+        never = [v for v in self.bridge.robots if on and listen_only(v)]
+        changed = [v for v in self.bridge.robots if v.control_mode != mode and v not in never]
         for view in changed:
             self._change_mode(session, user.name, view, mode, by="site setting")
         old = self.modes.styri_orders
@@ -531,7 +543,8 @@ class Control:
                           payload={"from": old, "to": on, "robots": [v.id for v in changed]}, user_agent=self._agent(session))
         self.bridge.activity.add("warning" if on else "state",
                                  f"{user.name} turned {'on' if on else 'off'} Styri gives the orders on this site: "
-                                 f"every robot is now in {mode}", "control")
+                                 f"every robot is now in {mode}"
+                                 + "".join(f"; not {v.name} ({listen_only(v)})" for v in never), "control")
         self.bridge.publish_threadsafe(self.bridge.fleet())
         self.bridge.publish_threadsafe({"type": "switches", "enabled": self.switches.control,
                                         "anonymous_view": self.switches.anonymous_view, "styri_orders": on})
@@ -553,7 +566,7 @@ class Control:
     def _allow(self, view: RobotView, action: str) -> None:
         """The whitelist: what this robot's styri.yaml entry allows."""
         if not controlled(view):
-            raise Refused(LISTEN_ONLY)
+            raise Refused(refusal(view))
         caps = allowed(view)
         need = {"TELEOP": "can_teleop", "TELEOP_RELEASE": "can_teleop", "GOAL": "can_waypoint", "PAUSE": "can_pause",
                 "RESUME": "can_pause", "CANCEL": "can_cancel", "OPERATOR_STOP": "can_stop"}[action]
@@ -570,7 +583,7 @@ class Control:
         user = self._account(session, touch=True)
         target = self._find(data)
         if target is not None and not controlled(target):
-            return self._reject(session, action, LISTEN_ONLY, target.id, payload)
+            return self._reject(session, action, refusal(target), target.id, payload)
         refused = self._refusal(user, action)
         if refused:
             return self._reject(session, action, refused, robot, payload)

@@ -93,10 +93,19 @@ INSTANT_ACTIONS = ("startPause", "stopPause", "cancelOrder", "factsheetRequest")
 VDA_STALE_AFTER = 35.0
 
 
+ADDRESS_PASSWORD = re.compile(r"(\b[a-z][a-z0-9+.-]*://[^\s/:@\"']*):[^\s\"']*@", re.IGNORECASE)
+
+
+def mask(text: str) -> str:
+    """The text with the password in any address (mqtt://name:password@host) left out. For whatever is shown or logged."""
+    return ADDRESS_PASSWORD.sub(r"\1:***@", text)
+
+
 class ConfigError(ValueError):
     """The file can't be used as written. Messages name the offending key."""
 
     def __init__(self, problems: list[str]):
+        problems = [mask(p) for p in problems]
         super().__init__("; ".join(problems))
         self.problems = problems
 
@@ -769,7 +778,7 @@ def _settings(data: dict, env: dict, problems: list[str]) -> Settings:
         problems.append("vda.broker: use either bundled: true or url, not both")
     if b.has("bundled") and not b.bool("bundled", True) and not url:
         problems.append("vda.broker.url: required with bundled: false")
-    if url and not re.fullmatch(r"mqtts?://[^/\s]+", url):
+    if url and not re.fullmatch(r"mqtts?://[^/\s?#\"']+", url):  # ? and # would cut a password in two, and half of it would show as the port
         problems.append("vda.broker.url: like mqtt://broker.local:1883")
     if b.str("bind") in ("0.0.0.0", "::", "127.0.0.1", "localhost"):
         problems.append("vda.broker.bind: the LAN address to listen on, like 192.168.1.20 (localhost is always on)")

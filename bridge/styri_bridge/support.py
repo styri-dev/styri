@@ -16,6 +16,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+import logging
 import os
 import platform
 import re
@@ -46,7 +47,8 @@ SHAPES = [
     (re.compile(r"-----BEGIN [^-]*-----.*?(?:-----END [^-]*-----|\Z)", re.DOTALL), GONE),
     (re.compile(r"\beyJ[\w-]{5,}\.[\w-]+(?:\.[\w-]*)?"), GONE),                          # a login token
     (re.compile(r"\b((?:Bearer|Basic)\s+)[\w.~+/=-]{8,}", re.IGNORECASE), rf"\1{GONE}"),
-    (re.compile(r"(\b[a-z][a-z0-9+.-]*://)[^/\s@\"']+@", re.IGNORECASE), rf"\1{GONE}@"),    # user:password@ in an address
+    # user:password@ in an address; a password may hold / or @ itself
+    (re.compile(r"(\b[a-z][a-z0-9+.-]*://)(?:[^\s/@\"']+|[^\s/:@\"']*:[^\s\"']*)@", re.IGNORECASE), rf"\1{GONE}@"),
 ]
 ENV_SHOWN = re.compile(r"^(STYRI_|ROS_|RMW_|FASTDDS_|FASTRTPS_|CYCLONEDDS_|MALLOC_|TZ$|LANG$)")
 
@@ -79,7 +81,7 @@ def secrets(env: dict, config_text: str, data: Path) -> set[str]:
     found = [v for k, v in env.items() if _is_secret(k)]
     found += [env.get(name, "") for name in re.findall(r"password_env\s*:\s*[\"']?([A-Za-z_]\w*)", config_text)]
     for text in (config_text, *env.values()):  # user:password@ in an address
-        found += [unquote(p) for p in re.findall(r"://[^/\s:@\"']*:([^/\s@\"']+)@", text)]
+        found += [unquote(p) for p in re.findall(r"://[^/\s:@\"']*:([^\s\"']+)@", text)]
     try:
         import yaml
         found += _named(yaml.safe_load(config_text))
@@ -131,6 +133,12 @@ def deep(value, known: set[str]):
 
 # ---- the running Styri's part -----------------------------------------------------------
 
+class NoPasswords(logging.Formatter):
+    """A log line, or a traceback, never shows the password in an address."""
+    def format(self, record: logging.LogRecord) -> str:
+        return mapping.mask(super().format(record))
+
+
 class _LogFile(RotatingFileHandler):
     def _open(self):
         """Readable by Styri's own user only, the fresh file after a rollover too."""
@@ -140,13 +148,12 @@ class _LogFile(RotatingFileHandler):
 
 def log_to_file(folder: Path) -> None:
     """Keep the last of Styri's own log beside its data, for this export. At most two files of LOG_BYTES."""
-    import logging
     try:
         handler = _LogFile(folder / LOG, maxBytes=LOG_BYTES, backupCount=1, encoding="utf-8", errors="backslashreplace")
     except OSError as exc:
         logging.getLogger("styri_bridge").info("No log file: %s", exc)
         return
-    handler.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(message)s"))
+    handler.setFormatter(NoPasswords("%(asctime)s [%(levelname)s] %(message)s"))
     logging.getLogger().addHandler(handler)
 
 

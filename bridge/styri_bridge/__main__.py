@@ -107,6 +107,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--config", help="mapping file (default: STYRI_CONFIG or /etc/styri/styri.yaml)")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
+    for handler in logging.getLogger().handlers:
+        handler.setFormatter(support.NoPasswords("%(asctime)s [%(levelname)s] %(message)s"))
     # websockets logs every connection, including each /healthz probe.
     logging.getLogger("websockets").setLevel(logging.WARNING)
     asyncio.run(_main(args.fake, args.config))

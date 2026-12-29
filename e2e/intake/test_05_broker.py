@@ -1,7 +1,10 @@
 """5. The broker: gone and back, a wrong login, TLS, logins that may only read, retained messages.
 And the proof that a listening Styri never even tries to publish."""
 
+import gzip
 import json
+import subprocess
+import sys
 import time
 
 import pytest
@@ -194,3 +197,33 @@ def test_a_retained_online_alone_isnt_ok(make):
     styri = make(Styri(site(broker.port, robot("a", "S1"))))
     styri.fresh(3)
     assert styri.robot("a")["verdict"] == "WAITING"
+
+
+def test_a_password_in_the_address_shows_nowhere(make):
+    """The panel, the log, the self-check. Styri doesn't use it either: the login has its own settings."""
+    broker = make(Broker())
+    styri = make(Styri(site(broker.port, robot("a", "S1"), broker={"url": f"mqtt://styri:in-the-url@127.0.0.1:{broker.port}"})))
+    make(Vehicle(broker.port, "S1")).every(0.3)
+    styri.wait("a", lambda r: r["battery"] == 77)
+    assert styri.fleet["broker"]["url"] == f"mqtt://styri:***@127.0.0.1:{broker.port}"
+    broker.kill()
+    until(lambda: not styri.fleet["broker"]["connected"], 10)
+    _, text = styri.check()
+    done = subprocess.run([sys.executable, "-m", "styri_bridge", "diagnostics"], env=styri.env, capture_output=True, timeout=30)
+    export = gzip.decompress(done.stdout).decode(errors="replace")
+    shown = json.dumps([styri.fleet, styri.hello, styri.events, list(styri.snapshots.values())])
+    for where, said in (("panel", shown), ("log", styri.text()), ("check", text), ("export", export)):
+        assert said and "in-the-url" not in said, where
+
+
+def test_the_self_check_beside_a_styri_with_a_fixed_client_id(make):
+    """A broker drops the first of two clients with one ID. The check must not be the second."""
+    broker = make(Broker())
+    tap = make(Tap(broker.port))
+    styri = make(Styri(site(tap.port, robot("a", "S1"), broker={"client_id": "styri-line2"})))
+    make(Vehicle(broker.port, "S1")).every(0.3)
+    styri.wait("a", lambda r: r["battery"] == 77)
+    _, text = styri.check()
+    ids = [body[12:12 + int.from_bytes(body[10:12], "big")].decode() for kind, body in tap.sent if kind == "CONNECT"]
+    assert ids == ["styri-line2", "styri-line2-check"], ids  # each once: nobody was thrown off and came back
+    assert not styri.said("Lost the MQTT broker") and "reachable" in text

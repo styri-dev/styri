@@ -48,6 +48,8 @@ def test_a_wrong_domain_id_names_the_right_one(make, rmw):
     assert "domain 7" in said and "42" in said, said
     assert "domain 7" in (styri.snapshots[0].get("ros_problem") or ""), "it's in the log, but not on the first page"
     assert any("domain 7" in r["detail"] for r in rows(styri).values()), "it's in the log, but not on the robot's page"
+    r = styri.wait("r", lambda r: r["ros_problem"])
+    assert r["verdict"] == "WAITING" and r["ros_problem"] == styri.snapshots[0]["ros_problem"], "not on its fleet tile"
 
 
 def test_nothing_on_any_domain_doesnt_guess(make):

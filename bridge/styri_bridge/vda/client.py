@@ -24,8 +24,8 @@ from urllib.parse import urlsplit
 
 import aiomqtt
 
-from ..mapping import Settings
-from ..model import LISTEN_ONLY, RobotView, controlled, saw_motion
+from ..mapping import Settings, mask
+from ..model import RobotView, controlled, listen_only, refusal, saw_motion
 from ..sitemap import ON_EDGE, Graph, to_site
 from . import intake, orders, schema
 from .trouble import Trouble, explain, refused_topics
@@ -126,6 +126,7 @@ class VdaClient:
         self.seen_broker = False
         self._subscribed_at: float | None = None
         self.on_sent = None  # test hook: (topic, message)
+        self.on_listen_only = None  # (view): it was in control and turned out to be one Styri may only listen to
         self.on_refused = None  # (view, topic): a message for a listen robot was refused, for the audit log
         for v in self.vehicles.values():
             v.view.live.online = False
@@ -134,7 +135,7 @@ class VdaClient:
     def status(self) -> dict:
         """For the panel: is the broker there, and who's on it that styri.yaml doesn't list?"""
         b = self.settings.broker
-        return {"connected": self.connected, "url": b.url or f"mqtt://{b.bind or '127.0.0.1'}:{b.port}",
+        return {"connected": self.connected, "url": mask(b.url) if b.url else f"mqtt://{b.bind or '127.0.0.1'}:{b.port}",
                 "interface": self.settings.interface,
                 "problem": self.trouble.describe() if self.trouble else None,
                 "unconfigured": sorted(f"{m}/{s}" for m, s in list(self.unconfigured)),
@@ -403,6 +404,15 @@ class VdaClient:
         live.version = label
         live.unsupported = None if major in SUPPORTED_MAJORS else f"VDA 5050 {label}"
         live.read_only = f"VDA 5050 {label}" if major in SUPPORTED_MAJORS - COMMAND_MAJORS else None
+        why = listen_only(v.view)
+        if why and v.view.control_mode == "control":
+            # styri.yaml or an admin said control before anyone knew its version. It stays in listen, even if a later
+            # message claims another version, until an admin switches it.
+            v.view.control_mode, v.stop_until = "listen", 0.0
+            logger.warning("%s: %s. Its mode is now listen", v.view.name, why)
+            v.view.monitor.activity.add("warning", f"Mode set to listen: {why}. Styri sends it nothing", "control")
+            if self.on_listen_only:
+                self.on_listen_only(v.view)
         if live.unsupported and live.unsupported != was:
             logger.warning("%s speaks %s, which Styri doesn't support", v.view.name, live.unsupported)
             v.view.monitor.activity.add("warning", f"Unsupported: {live.unsupported}. See COMPATIBILITY.md", "vda")
@@ -559,12 +569,12 @@ class VdaClient:
         if not controlled(v.view):  # listen: never published, whatever asked
             if self.on_refused:
                 self.on_refused(v.view, topic)
-            raise VdaError(LISTEN_ONLY)
+            raise VdaError(refusal(v.view))
         if self.mqtt is None:
             raise VdaError("not connected to the MQTT broker")
-        if (v.view.live.unsupported or v.view.live.read_only) and (topic != "instantActions" or not {
+        if v.view.live.unsupported and (topic != "instantActions" or not {
                 a.get("actionType") for a in body.get("actions", [])} <= {"startPause", "cancelOrder"}):
-            raise VdaError(f"Unsupported: {v.view.live.unsupported or v.view.live.read_only + ' commands'}. Only Operator stop is available")
+            raise VdaError(f"Unsupported: {v.view.live.unsupported}. Only Operator stop is available")
         link = v.view.map.link
         header = v.headers.get(topic, -1) + 1
         message = {"headerId": header, "timestamp": orders.timestamp(), "version": v.version,

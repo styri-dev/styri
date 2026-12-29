@@ -32,7 +32,7 @@ rebuilding the image, put `STYRI_SOURCE=1` in front.
 LOAD_SECONDS=7200 LOAD_OUT=out e2e/intake/run.sh -s test_06_load.py
 ```
 
-**Vendor profiles are approximations.** Each value in `vendor_profiles.yaml` says whether a maker's public
-documentation states it or it's our assumption, and each profile lists what nobody outside knows. None was checked
-with a real robot or by its maker, and passing here doesn't mean a robot works with Styri. The names belong to their
-owners, appear in that file only (`bridge/tests/test_vendor_names.py` checks), and mean no endorsement.
+**Vendor profiles are approximations.** Five makers' robots, as `vendor-a` to `vendor-e`: no maker is named in this
+repository. Each value in `vendor_profiles.yaml` says whether a maker's public documentation states it or it's our
+assumption, and each profile lists what nobody outside knows. None was checked with a real robot or by its maker, and
+passing here doesn't mean a robot works with Styri.

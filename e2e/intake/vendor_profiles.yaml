@@ -1,80 +1,93 @@
-# How five makers' robots might look to Styri over VDA 5050. TEST FIXTURES ONLY: these names belong nowhere else in this
-# repository (bridge/tests/test_vendor_names.py checks), and nothing here is a statement about those products.
+# How five makers' robots might look to Styri over VDA 5050. TEST FIXTURES ONLY. The makers aren't named here: these are
+# approximations, and nothing in this file is a statement about anyone's product.
 #
-# Public documentation says very little about what these robots really send. So every value says what it rests on:
-#   documented  the maker's own public page says so (source)
-#   secondary   somebody else says so (source); weaker, and possibly about another product
+# Public documentation says very little about what such robots really send. So every value says what it rests on:
+#   documented  the maker's own public page says so
+#   secondary   somebody else says so; weaker, and possibly about another product
 #   assumed     nobody public says. The value is VDA 5050's own example or default, not a guess at the maker's choice
 # Researched 29 December 2026. A few minutes of recorded MQTT traffic from a real robot replaces most of the `assumed`.
 #
 # `unknown` lists what to look at first in a live session, because nothing here can stand in for it.
 
-mir:
-  about: {value: "A separate software adapter turns the robot's REST interface into MQTT; the robot itself doesn't speak MQTT", basis: documented,
-          source: "https://mobile-industrial-robots.com/blog/mir-supports-interoperability-with-vda5050"}
+vendor-a:
+  about: {value: "A separate software adapter turns the robot's own interface into MQTT; the robot itself doesn't speak MQTT", basis: documented}
   versions: {value: ["2.0.0", "2.1.0"], basis: assumed}   # no version is named, so both are tried
-  interface: {value: uagv, basis: assumed}
-  major: {value: v2, basis: assumed}
-  manufacturer: {value: MiR, basis: assumed}
+  interface: {value: "uagv", basis: assumed}
+  major: {value: "v2", basis: assumed}
+  manufacturer: {value: "vendor-a", basis: assumed}
   serial: {value: "0001", basis: assumed}
   state_seconds: {value: 1.0, basis: assumed}
   announces: {value: true, basis: assumed}
   factsheet: {value: false, basis: assumed}
-  unknown: ["protocol version", "whether the adapter stays ONLINE while the robot behind it is gone", "one adapter per robot, or one for all",
-            "errors and operating modes", "map ids"]
+  unknown:
+    - "protocol version"
+    - "whether the adapter stays ONLINE while the robot behind it is gone"
+    - "one adapter per robot, or one for all"
+    - "errors and operating modes"
+    - "map ids"
 
-seer:
-  about: {value: "The robot's controller speaks VDA 5050 once it's switched on; an article discusses version 2.0", basis: documented,
-          source: "https://seer-robotics.ai/media/149"}
-  versions: {value: ["2.0"], basis: secondary, source: "https://github.com/nukoon/ATP-RMS-V2 (a gateway on another maker's truck with this controller)"}
-  version_in_state: {value: V2, basis: secondary, source: "https://github.com/nukoon/ATP-RMS-V2"}   # its states say "V2", not a full version
-  interface: {value: robot, basis: secondary, source: "https://github.com/nukoon/ATP-RMS-V2"}
-  major: {value: v2, basis: secondary, source: "https://github.com/nukoon/ATP-RMS-V2"}
-  manufacturer: {value: SEER, basis: secondary, source: "https://github.com/nukoon/ATP-RMS-V2"}
+vendor-b:
+  about: {value: "The robot's controller speaks VDA 5050 once it's switched on", basis: documented}
+  versions: {value: ["2.0"], basis: secondary}
+  version_in_state: {value: "V2", basis: secondary}   # its states say "V2", not a full version
+  interface: {value: "robot", basis: secondary}
+  major: {value: "v2", basis: secondary}
+  manufacturer: {value: "VENDOR-B", basis: secondary}
   serial: {value: "0001", basis: assumed}
   state_seconds: {value: 1.0, basis: assumed}
-  announces: {value: true, basis: secondary, source: "https://github.com/nukoon/ATP-RMS-V2"}
+  announces: {value: true, basis: secondary}
   factsheet: {value: false, basis: assumed}
-  unknown: ["the maker's own default interface name", "vendor extensions (it says it offers them)", "last will and retain", "errors", "units"]
+  unknown:
+    - "the maker's own default interface name"
+    - "vendor extensions (it says it offers them)"
+    - "last will and retain"
+    - "errors"
+    - "units"
 
-agilox:
-  about: {value: "A software connector based on VDA 5050 2.1, for the visualization and traffic management of central control systems", basis: documented,
-          source: "https://www.agilox.net/en/products/"}
-  versions: {value: ["2.1.0"], basis: documented, source: "https://www.agilox.net/en/products/"}
-  interface: {value: uagv, basis: assumed}
-  major: {value: v2, basis: assumed}
-  manufacturer: {value: AGILOX, basis: assumed}
+vendor-c:
+  about: {value: "A software connector based on VDA 5050 2.1, for the visualization and traffic management of central control systems", basis: documented}
+  versions: {value: ["2.1.0"], basis: documented}
+  interface: {value: "uagv", basis: assumed}
+  major: {value: "v2", basis: assumed}
+  manufacturer: {value: "VENDOR-C", basis: assumed}
   serial: {value: "0001", basis: assumed}
   state_seconds: {value: 1.0, basis: assumed}
   announces: {value: true, basis: assumed}
   factsheet: {value: false, basis: assumed}
-  unknown: ["whether the connector takes orders at all: its page doesn't say, so keep it in Listen", "where it runs, and one for how many robots",
-            "2.1's map fields", "errors"]
+  unknown:
+    - "whether the connector takes orders at all: its page doesn't say, so keep it in Listen"
+    - "where it runs, and one for how many robots"
+    - "2.1's map fields"
+    - "errors"
 
-hikrobot:
-  # Only what others say in public is used here.
-  about: {value: "One fleet software maker lists these robots as supported over VDA 5050, without a version", basis: secondary,
-          source: "https://naise.eu/compatibility-naise-and-hikrobot/"}
+vendor-d:
+  about: {value: "Listed by a third party as supported over VDA 5050, without a version", basis: secondary}
   versions: {value: ["2.0.0"], basis: assumed}
-  interface: {value: uagv, basis: assumed}
-  major: {value: v2, basis: assumed}
-  manufacturer: {value: Hikrobot, basis: assumed}
+  interface: {value: "uagv", basis: assumed}
+  major: {value: "v2", basis: assumed}
+  manufacturer: {value: "Vendor-D", basis: assumed}
   serial: {value: "0001", basis: assumed}
   state_seconds: {value: 1.0, basis: assumed}
   announces: {value: true, basis: assumed}
   factsheet: {value: false, basis: assumed}
-  unknown: ["topic levels and spelling", "extra topics and fields", "errors", "how it behaves with another company's fleet manager"]
+  unknown:
+    - "topic levels and spelling"
+    - "extra topics and fields"
+    - "errors"
+    - "how it behaves with another company's fleet manager"
 
-kuka_kmp:
-  about: {value: "Some KMP models are listed as VDA 5050 compatible, without a version", basis: secondary,
-          source: "https://www.friedrichshafen.allaboutautomation.de/en/products/kmp-600p-diffdrive-253549/"}
-  # An older option is called "VDA 5050 Support 1.1", which may be that product's own release number. So 1.1 is tried too.
-  versions: {value: ["2.0.0", "1.1.0"], basis: assumed}
-  interface: {value: uagv, basis: assumed}
+vendor-e:
+  about: {value: "Some models are listed as VDA 5050 compatible, without a version", basis: secondary}
+  versions: {value: ["2.0.0", "1.1.0"], basis: assumed}   # an older option may mean 1.1, so it is tried too
+  interface: {value: "uagv", basis: assumed}
   major: {value: null, basis: assumed}   # follows the version: v2, v1
-  manufacturer: {value: KUKA, basis: assumed}
-  serial: {value: "KMP 0001", basis: assumed}   # with a space, to try one; no public example of a real one
+  manufacturer: {value: "VENDOR-E", basis: assumed}
+  serial: {value: "UNIT 0001", basis: assumed}   # with a space, to try one
   state_seconds: {value: 1.0, basis: assumed}
   announces: {value: true, basis: assumed}
   factsheet: {value: false, basis: assumed}
-  unknown: ["whether the robot or the maker's fleet server speaks VDA 5050", "protocol version", "errors and operating modes", "map ids"]
+  unknown:
+    - "whether the robot or the maker's fleet server speaks VDA 5050"
+    - "protocol version"
+    - "errors and operating modes"
+    - "map ids"

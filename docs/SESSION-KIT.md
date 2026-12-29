@@ -12,8 +12,9 @@ on Listen:
 docker exec styri /ros_entrypoint.sh styri check
 ```
 
-If `styri.yaml` sets a fixed `vda.broker.client_id`, stop Styri first: the check signs in with the same ID, and a
-broker lets only one of them stay.
+If `styri.yaml` sets a fixed `vda.broker.client_id`, the check signs in as that ID with `-check` after it, because a
+broker lets only one client use an ID. A site that only lets in listed IDs has to list both. For example,
+`styri-line2` and `styri-line2-check`; an ID over 17 characters is cut to 17 first.
 
 ## A broker of your own
 

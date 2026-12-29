@@ -18,7 +18,7 @@ from typing import Callable
 
 from . import __version__, mapping
 from .config import Config
-from .model import RobotView
+from .model import RobotView, listen_only
 from .monitor import MISSING_GRACE, Monitor
 from .sitemap import GraphError, Graph
 
@@ -109,7 +109,9 @@ def vehicle_lines(v, seconds: float) -> list[Line]:
         lines.append((False, "Name", f"on the broker as {v.mistaken}, but styri.yaml says {'/'.join(v.key)}. Names must match exactly."))
     if v.view.live.version:
         lines.append((not v.view.live.unsupported, "Version", f"VDA 5050 {v.view.live.version}" + (
-            ", which Styri doesn't support" if v.view.live.unsupported else ": shown in full, only Operator stop is sent" if v.view.live.read_only else "")))
+            ", which Styri doesn't support" if v.view.live.unsupported else ": Listen only in this version" if v.view.live.read_only else "")))
+    if v.view.live.read_only and v.view.map.link.mode == "control":
+        lines.append((False, "Mode", f"styri.yaml says control, but {listen_only(v.view)}. Set mode: listen."))
     if state.last is None:
         lines.append((False, "State", f"nothing in {seconds:g} s."))
     else:
@@ -131,6 +133,13 @@ def vehicle_lines(v, seconds: float) -> list[Line]:
     return lines
 
 
+def own_id(client_id: str) -> str:
+    """The check's own client ID beside a fixed one: a broker drops the running Styri if a second client uses its ID.
+    At most 23 characters, what every broker accepts, and always the same, so that a site can allow it."""
+    out = f"{client_id[:17]}-check"
+    return out if out != client_id else f"{client_id[:17]}-chek2"
+
+
 def _listen(client, seconds: float) -> None:
     async def go():
         task = asyncio.create_task(client.run())
@@ -144,6 +153,8 @@ def check_vda(robots: list[mapping.RobotMap], settings: mapping.Settings, graph,
     from .vda.client import VdaClient  # only with VDA 5050 robots
     views = [RobotView(i, r.name, "", Monitor(Quiet(), r)) for i, r in enumerate(robots)]
     client = VdaClient(views, settings, Quiet(), graph)  # control off: it can't publish
+    if settings.broker.client_id:
+        client.client_id = own_id(settings.broker.client_id)
     args = client._client_args()
     _listen(client, seconds)
     reached = client.seen_broker

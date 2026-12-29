@@ -39,7 +39,6 @@ function actionsFor(v: RobotView, ctx: PanelContext, where: "map" | "detail") {
   else if (v.key === "waiting") { sec = ["details"]; line = "Waiting for its first message. Stop is still available."; }
   else if (v.key === "offline") { sec = ["details"]; line = `${v.reason.split(". ")[0]}. Stop is still available. ${MAY_NOT_REACH}`; }
   else if (v.driven) { sec = ["details"]; line = `Being driven by ${r.driver}`; }
-  else if (r.read_only) { sec = ["details"]; line = `${r.read_only} robots are shown only. Of the commands, only Operator stop is available.`; }
   else if (r.unsupported) { sec = ["details"]; line = `Unsupported: ${r.unsupported}. Only Operator stop is available.`; }
   else if (v.held) { main = "details"; if (hasTask && c.can_cancel) sec = ["cancel"]; line = `Waiting behind ${v.held}: it stopped. Look at ${v.held} first.`; }
   else if (v.key === "fault") { main = "details"; if (hasTask && c.can_cancel) sec = ["cancel"]; line = "Next: check the robot and reset it from its own panel"; }
@@ -65,7 +64,7 @@ function actionsFor(v: RobotView, ctx: PanelContext, where: "map" | "detail") {
   }
   if (ui.send) { main = null; sec = []; line = ""; }
   // A Control ROS 2 robot that can be driven, but not right now: Drive still shows, greyed, with the reason.
-  const drivable = access.command && !disc && ros && c.can_teleop && modeOf(r) === "control" && !v.driven && !stopOnly(r) && !r.unsupported && !r.read_only;
+  const drivable = access.command && !disc && ros && c.can_teleop && modeOf(r) === "control" && !v.driven && !stopOnly(r) && !r.unsupported;
   const driveWhy = !drivable || canDrive || ui.send ? ""
     : r.stop || blocked ? "Drive isn't available while it's stopped."
     : hasTask ? "Drive isn't available during a task. Cancel the task first."

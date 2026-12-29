@@ -209,12 +209,14 @@ function ModePanel({ ctx, r }: { ctx: PanelContext; r: RobotModel }) {
   const runBy = other === "control" ? otherSystem(r.run_by) : "";
   return (
     <Sec label="LISTEN OR CONTROL" className="modepanel" testid="mode-panel" data-mode={mode}
-      action={ctx.access.admin && !asking && (
-        <button type="button" className="btn-outline" data-testid="mode-change" onClick={() => setAsking(true)}>Switch to {MODE_WORD[other].toLowerCase()}</button>
+      action={ctx.access.admin && (!asking || r.listen_only) && (
+        <button type="button" className="btn-outline" data-testid="mode-change" disabled={!!r.listen_only}
+          title={r.listen_only ?? undefined} onClick={() => setAsking(true)}>Switch to {MODE_WORD[other].toLowerCase()}</button>
       )}>
       <span className="rsec__text">{what}</span>
-      {!ctx.access.admin && <span className="small text-3">Only an admin can change it.</span>}
-      {ctx.access.admin && asking && (
+      {r.listen_only && <span className="small text-2" data-testid="listen-only">{r.listen_only}.</span>}
+      {!r.listen_only && !ctx.access.admin && <span className="small text-3">Only an admin can change it.</span>}
+      {ctx.access.admin && asking && !r.listen_only && (
         <div className="ask" data-testid="mode-confirm" data-run-by={runBy || undefined}>
           {runBy
             ? <div className="ask__text"><span className="ask__title" data-testid="mode-conflict"><span className="keepcase">{r.name}</span> is run by {runBy}. Commands from Styri may conflict with it. Switch to control?</span></div>

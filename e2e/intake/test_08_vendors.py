@@ -25,12 +25,11 @@ def start(broker, name, version):
 
 def test_every_value_says_what_it_rests_on():
     for name, profile in PROFILES.items():
-        assert profile["unknown"], name
+        assert name in ("vendor-a", "vendor-b", "vendor-c", "vendor-d", "vendor-e") and profile["unknown"], name
         for key, entry in profile.items():
             if key == "unknown":
                 continue
-            assert set(entry) <= {"value", "basis", "source"} and entry["basis"] in ("documented", "secondary", "assumed"), (name, key)
-            assert (entry["basis"] == "assumed") != ("source" in entry), f"{name}.{key}: a source, or marked as assumed"
+            assert set(entry) == {"value", "basis"} and entry["basis"] in ("documented", "secondary", "assumed"), (name, key)
 
 
 @pytest.mark.parametrize("name,version", CASES)

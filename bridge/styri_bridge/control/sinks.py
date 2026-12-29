@@ -13,7 +13,7 @@ import logging
 import math
 
 from ..mapping import RobotMap
-from ..model import LISTEN_ONLY, RobotView, controlled
+from ..model import RobotView, controlled, refusal
 from ..sitemap import from_site
 
 logger = logging.getLogger("styri_bridge")
@@ -58,7 +58,7 @@ class RosSink:
         if not controlled(self.view):
             if self.on_refused:
                 self.on_refused(self.view, what)
-            raise SinkError(LISTEN_ONLY)
+            raise SinkError(refusal(self.view))
 
     def velocity(self, linear: float, angular: float) -> None:
         if not controlled(self.view):  # streamed at 10-20 Hz and from the watchdog: dropped, not raised

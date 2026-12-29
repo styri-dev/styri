@@ -1,6 +1,8 @@
 """1. VDA 5050 1.1, 2.0 and 2.1 on one broker at the same time."""
 
-from rig import Broker, Styri, Vehicle, robot, site
+import time
+
+from rig import Broker, Styri, Tap, Vehicle, robot, site
 
 # 1.1 as its specification's text has it (VDA5050 branch release/1.1.0, section 6.10.6): enums in lower case,
 # "informations", loads weighed in `weight`. 1.1 has no official JSON schemas.
@@ -53,3 +55,28 @@ def test_a_3_0_vehicle_still_shows_as_unsupported(make):
     make(Vehicle(broker.port, "S30", version="3.0.0")).every(0.3)
     r = styri.wait("three", lambda r: r["unsupported"])
     assert r["unsupported"] == "VDA 5050 3.0" and r["verdict"] != "OK"
+
+
+def test_a_1_1_vehicle_is_listen_only_and_the_others_are_not(make):
+    """In control by styri.yaml, asked for everything by an admin: the server refuses, and nothing goes out for it."""
+    broker = make(Broker())
+    tap = make(Tap(broker.port))
+    old = make(Vehicle(broker.port, "S11", version="1.1.0", base=V11, listen=True)).every(0.3)
+    new = make(Vehicle(broker.port, "S21", version="2.1.0", listen=True)).every(0.3)
+    old.send("connection", {"connectionState": "ONLINE"}, retain=True)
+    styri = make(Styri(site(tap.port, robot("old", "S11", mode="control"), robot("new", "S21", mode="control"), control=True)))
+    why = "VDA 5050 1.1: Listen only in this version"
+    r = styri.wait("old", lambda r: r["battery"] == 77 and r["listen_only"])
+    assert r["listen_only"] == why and r["control_mode"] == "listen" and not any(r["capabilities"].values())
+    assert styri.wait("new", lambda r: r["battery"] == 77)["control_mode"] == "control" and not styri.robot("new")["listen_only"]
+    styri.login()
+    assert why in styri.ask(action="SET_MODE", robot="old", mode="control")["error"]
+    for action in ("GOAL", "PAUSE", "RESUME", "CANCEL", "OPERATOR_STOP"):
+        reply = styri.ask(action=action, robot="old", node="n1")
+        assert reply["type"] == "error" and why in reply["error"], reply
+    assert styri.ask(action="OPERATOR_STOP_ALL")["type"] == "ack"
+    time.sleep(2)
+    assert old.got == [] and not [t for t in tap.published() if "/S11/" in t]
+    assert new.got and [t for t in tap.published() if "/S21/" in t]  # Stop all reached the one in control
+    code, text = styri.check()
+    assert why in text and code == 1, text  # styri.yaml says control for it: that's worth fixing

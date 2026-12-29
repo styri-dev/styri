@@ -146,3 +146,46 @@ def test_the_log_file_stays_small(tmp_path):
         for h in [h for h in root.handlers if h not in before]:
             root.removeHandler(h)
             h.close()
+
+
+@pytest.mark.parametrize("password", ["plain-pw", "p@ss/w:rd", "a@b@c", "x"])
+def test_the_password_in_an_address_is_never_shown_or_logged(password, caplog):
+    import logging
+    from styri_bridge.model import RobotView
+    from styri_bridge.monitor import Monitor
+    from styri_bridge.vda.client import VdaClient
+    url = f"mqtts://styri:{password}@broker.site:8883"
+    broker = mapping.Broker(url=url)
+
+    class Quiet:
+        def add(self, *args, **kwargs):
+            pass
+    client = VdaClient([RobotView(0, "a", "", Monitor(Quiet(), mapping.RobotMap("a")))], mapping.Settings(broker=broker), Quiet())
+    assert client.status()["url"] == "mqtts://styri:***@broker.site:8883"  # what the panel shows
+    # The console and the log file, tracebacks too.
+    try:
+        raise OSError(f"can't open {url}")
+    except OSError:
+        import sys
+        record = logging.LogRecord("x", logging.ERROR, "", 0, "MQTT broker: %s", (url,), sys.exc_info())
+    line = support.NoPasswords("%(message)s").format(record)
+    assert line.count("mqtts://styri:***@broker.site:8883") >= 2 and f":{password}@" not in line
+    # What's wrong with the file, on the panel and in `styri check`.
+    assert f":{password}@" not in str(mapping.ConfigError([f"bad value {url}"]))
+    # The export, by its shape alone.
+    for text in (f"url: {url}", json.dumps({"url": url, "x": "a@b"}), f"MQTT broker: {url} refused"):
+        cleaned = support.clean(text, set())
+        assert f":{password}@" not in cleaned and "broker.site:8883" in cleaned and f"{support.GONE}@" in cleaned, cleaned
+    assert password in support.secrets({}, f'vda: {{broker: {{url: "{url}"}}}}', support.Path("/nowhere")) or len(password) < 4
+
+
+@pytest.mark.parametrize("text", ["mqtt://broker.site:1883", "see https://styri.dev/docs, or mail a@b.c", "mqtt://10.0.0.5:1883 refused agv@site"])
+def test_an_address_without_a_login_stays_as_it_is(text):
+    assert mapping.mask(text) == text
+
+
+@pytest.mark.parametrize("url", ["mqtt://styri:pa#ss@h:1883", "mqtt://styri:pa?ss@h:1883"])
+def test_an_address_whose_password_would_be_cut_in_two_is_refused_without_showing_it(url):
+    problems = []
+    mapping._settings({"vda": {"broker": {"url": url}}}, {}, problems)
+    assert problems == ["vda.broker.url: like mqtt://broker.local:1883"]

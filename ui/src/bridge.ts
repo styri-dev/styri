@@ -127,6 +127,7 @@ export interface RobotModel {
   run_by_conflict?: boolean; // in listen, but the label says Styri
   load: number | null;
   task: { id: string | null; state: "idle" | "active" | "paused" | "failed" | "done"; last_node: string | null; route: string[]; nodes_total: number };
+  ros_problem?: string | null; // nothing on its ROS domain: why, in words
   capabilities: Capabilities;
   limits: { max_linear: number; max_angular: number };
   // Control robots: the joystick's obstacle check (null: no lidar mapped) and what the robot was last told.
@@ -135,7 +136,7 @@ export interface RobotModel {
   points: string[];
   vehicle_stop: boolean;
   protocol_version?: string | null; // VDA 5050: "1.1", "2.0", "2.1", as the robot says
-  read_only?: string | null; // e.g. "VDA 5050 1.1": shown in full, only Operator stop is sent
+  listen_only?: string | null; // why it can't be put in control: "VDA 5050 1.1: Listen only in this version"
   // What its messages were like since Styri started.
   intake?: { received: number; dropped: number; flawed: number; late: number; repeated: number; retained: number; clock_offset: number | null;
     problems: { topic: string; what: string; count: number }[] } | null;

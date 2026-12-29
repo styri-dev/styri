@@ -68,7 +68,7 @@ class Live:
     factsheet: dict | None = None
     vehicle_stop: bool = False    # the vehicle reports its own safety stop is active
     unsupported: str | None = None  # e.g. "VDA 5050 3.0": a protocol version Styri can't read or command
-    read_only: str | None = None  # e.g. "VDA 5050 1.1": read in full, but only Operator stop is sent to it
+    read_only: str | None = None  # e.g. "VDA 5050 1.1": read in full, and always in listen
     intake: dict | None = None    # what its messages were like: vda/intake.py's Log.describe()
     version: str | None = None    # the protocol version it speaks: "1.1", "2.0", "2.1"
     # The last Operator stop. Progress lives here, apart from the robot's health.
@@ -115,7 +115,9 @@ def capabilities(robot: RobotMap, live: Live) -> dict:
         return {"can_teleop": moves and bool(link.cmd_vel), "can_waypoint": moves and bool(link.nav2_action),
                 "can_pause": moves and bool(link.pause_topic), "can_cancel": moves and bool(link.nav2_action),
                 "can_stop": bool(link.cmd_vel or link.nav2_action)}
-    if live.unsupported or live.read_only:  # Operator stop only
+    if live.read_only:
+        return dict(NO_CONTROLS)
+    if live.unsupported:  # Operator stop only
         return {"can_teleop": False, "can_waypoint": False, "can_pause": False, "can_cancel": False,
                 "can_stop": bool({"startPause", "cancelOrder"} & set(link.instant_actions))}
     allowed = set(link.instant_actions)
@@ -130,8 +132,19 @@ def capabilities(robot: RobotMap, live: Live) -> dict:
             "can_stop": bool({"startPause", "cancelOrder"} & set(link.instant_actions))}
 
 
+def listen_only(view: RobotView) -> str | None:
+    """Why this robot can't be put in control, whoever asks. None for one that can."""
+    return f"{view.live.read_only}: Listen only in this version" if view.live.read_only else None
+
+
 def controlled(view: RobotView) -> bool:
-    return view.control_mode == "control"
+    return view.control_mode == "control" and listen_only(view) is None
+
+
+def refusal(view: RobotView) -> str:
+    """What a refused command to a robot in listen is answered with."""
+    why = listen_only(view)
+    return f"{why}. Styri sends it nothing." if why else LISTEN_ONLY
 
 
 def allowed(view: RobotView) -> dict:
@@ -335,7 +348,7 @@ def describe(view: RobotView, snap: dict, graph: Graph | None = None, off_limit:
     return {
         "index": view.index, "id": view.id, "name": view.name, "protocol": robot.link.protocol,
         "vendor": robot.link.vendor, "model": robot.link.model,
-        "verdict": VERDICTS[snap["health"]["level"]], "reason": snap["health"]["line"],
+        "verdict": VERDICTS[snap["health"]["level"]], "reason": snap["health"]["line"], "ros_problem": snap.get("ros_problem"),
         "battery": tile("battery"), "voltage": tile("voltage"), "errors": live.errors, "warnings": live.warnings + ([f"This robot's position is {far} from the floor plan: set map_offset for it"] if far else []),
         "last_seen": None if age is None else round(time.time() - age, 1), "stale": is_stale(view, snap),
         "online": live.online, "pose": pose, "velocity": live.velocity, "driving": live.driving, "paused": live.paused,
@@ -348,7 +361,7 @@ def describe(view: RobotView, snap: dict, graph: Graph | None = None, off_limit:
         "run_by": view.run_by, "run_by_shown": run_by_shown(view.control_mode, view.run_by),
         "run_by_conflict": run_by_conflict(view.control_mode, view.run_by),
         "limits": {"max_linear": robot.link.max_linear, "max_angular": robot.link.max_angular}, "points": [p[0] for p in robot.link.points],
-        "vehicle_stop": live.vehicle_stop, "unsupported": live.unsupported, "read_only": live.read_only,
+        "vehicle_stop": live.vehicle_stop, "unsupported": live.unsupported, "listen_only": listen_only(view),
         "protocol_version": live.version, "intake": live.intake, "factsheet": live.factsheet, "stop": stop_status(view),
         "stop_at": live.stop_at, "command": describe_command(live.command),
     }

@@ -741,6 +741,14 @@ def test_two_styris_on_one_broker_each_have_their_own_client_id(monkeypatch):
         assert cid.startswith("styri-") and len(cid) <= 23 and cid.replace("-", "").isalnum()
 
 
+@pytest.mark.parametrize("fixed", ["styri", "styri-line2", "x" * 23, "styri-check", "a" * 17 + "-check"])
+def test_the_self_check_never_uses_the_running_styris_client_id(fixed):
+    from styri_bridge.check import own_id
+    mine = own_id(fixed)
+    assert mine != fixed and len(mine) <= 23 and mine.startswith(fixed[:17])
+    assert own_id(fixed) == mine  # always the same, so a site can allow it
+
+
 def test_a_site_can_set_the_client_id_its_broker_allows():
     problems = []
     s = mapping._settings({"vda": {"broker": {"url": "mqtt://broker.site:1883", "client_id": "styri-line2"}}}, {}, problems)

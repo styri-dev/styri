@@ -6,7 +6,10 @@ export const MODE_LETTER = { listen: "L", control: "C" } as const;
 export const LISTEN_NOTE = "Listen: another system gives this robot its orders. Styri sends it nothing, on any path; use that system or the robot's own controls to stop it.";
 
 /** The same note for one robot: a paused one says first that the pause isn't Styri's. */
-export const listenNote = (r: RobotModel) => (r.paused ? `Paused by the system that controls it, not from Styri. ${LISTEN_NOTE}` : LISTEN_NOTE);
+export const listenNote = (r: RobotModel) => {
+  const note = r.listen_only ? `${r.listen_only}. Styri sends it nothing; use the system that gives it its orders, or the robot's own controls, to stop it.` : LISTEN_NOTE;
+  return r.paused ? `Paused by the system that controls it, not from Styri. ${note}` : note;
+};
 
 export const modeOf = (r: RobotModel) => r.control_mode ?? "listen";
 
