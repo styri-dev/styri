@@ -30,6 +30,8 @@ export function pausedBy(r: RobotModel): { short: string; long: string } {
 }
 
 export const PROTOCOL = { ros2: "ROS 2", vda5050: "VDA 5050" } as const;
+/** A robot's protocol, with the version it says it speaks: "VDA 5050 2.1". */
+export const protocolOf = (r: RobotModel) => `${PROTOCOL[r.protocol]}${r.protocol_version && !r.unsupported ? ` ${r.protocol_version}` : ""}`;
 
 export const HARDWARE_STOP: Partial<Record<StopStatus, string>> = {
   no_reply: "No reply from robot — use the robot's own stop button",
@@ -268,7 +270,7 @@ export function robotView(r: RobotModel, env: RobotEnv): RobotView {
   if (r.unsupported) reason = r.reason; // the bridge's line, pointing to COMPATIBILITY.md
   if (key === "stale") reason = seenAgo == null ? r.reason : `No data for ${Math.round(seenAgo)} s. Showing last known values.`;
   if (key === "offline") reason = offlineReason(r, brokerDown);
-  if (key === "waiting") reason = WAITING;
+  if (key === "waiting") reason = r.ros_problem || WAITING;
   if (r.off_graph != null && !reason) reason = `Off graph — ${r.off_graph.toFixed(1)} m from the route.`;
   if (held) reason = reason ? `${heldText(held)} · ${reason}` : heldText(held);
   const shownReason = unconfirmed ? HARDWARE_STOP[r.stop!]! : reason;

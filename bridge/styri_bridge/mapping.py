@@ -93,10 +93,19 @@ INSTANT_ACTIONS = ("startPause", "stopPause", "cancelOrder", "factsheetRequest")
 VDA_STALE_AFTER = 35.0
 
 
+ADDRESS_PASSWORD = re.compile(r"(\b[a-z][a-z0-9+.-]*://[^\s/:@\"']*):[^\s\"']*@", re.IGNORECASE)
+
+
+def mask(text: str) -> str:
+    """The text with the password in any address (mqtt://name:password@host) left out. For whatever is shown or logged."""
+    return ADDRESS_PASSWORD.sub(r"\1:***@", text)
+
+
 class ConfigError(ValueError):
     """The file can't be used as written. Messages name the offending key."""
 
     def __init__(self, problems: list[str]):
+        problems = [mask(p) for p in problems]
         super().__init__("; ".join(problems))
         self.problems = problems
 
@@ -211,6 +220,7 @@ class Broker:
     port: int = 1883
     tls_cert: str | None = None
     tls_key: str | None = None
+    tls_ca: str | None = None  # the CA that signed a site broker's certificate, when it's the site's own
     username: str | None = None      # Styri's own login on a site's broker
     password_env: str | None = None
     client_id: str | None = None     # Styri's MQTT client ID, for a broker that only allows listed ones
@@ -761,19 +771,21 @@ def _settings(data: dict, env: dict, problems: list[str]) -> Settings:
     site = _Reader(data.get("site"), "site", problems, {"name", "map", "graph", "max_off_graph", "shifts"})
     control = _Reader(data.get("control"), "control", problems, {"enabled", "session_hours", "stop_requires_login"})
     vda = _Reader(data.get("vda"), "vda", problems, {"broker", "interface"})
-    b = _Reader(vda.data.get("broker"), "vda.broker", problems, {"bundled", "url", "bind", "port", "tls_cert", "tls_key", "username", "password_env",
+    b = _Reader(vda.data.get("broker"), "vda.broker", problems, {"bundled", "url", "bind", "port", "tls_cert", "tls_key", "tls_ca", "username", "password_env",
                                                                     "client_id"})
     url = b.str("url")
     if b.has("bundled") and b.bool("bundled", True) and url:
         problems.append("vda.broker: use either bundled: true or url, not both")
     if b.has("bundled") and not b.bool("bundled", True) and not url:
         problems.append("vda.broker.url: required with bundled: false")
-    if url and not re.fullmatch(r"mqtts?://[^/\s]+", url):
+    if url and not re.fullmatch(r"mqtts?://[^/\s?#\"']+", url):  # ? and # would cut a password in two, and half of it would show as the port
         problems.append("vda.broker.url: like mqtt://broker.local:1883")
     if b.str("bind") in ("0.0.0.0", "::", "127.0.0.1", "localhost"):
         problems.append("vda.broker.bind: the LAN address to listen on, like 192.168.1.20 (localhost is always on)")
     if b.has("tls_cert") != b.has("tls_key"):
         problems.append("vda.broker: tls_cert and tls_key go together")
+    if b.has("tls_ca") and not (url or "").startswith("mqtts://"):
+        problems.append("vda.broker.tls_ca: goes with an mqtts:// url")
     if b.has("client_id") and not re.fullmatch(r"[0-9A-Za-z_-]{1,23}", b.str("client_id") or ""):
         problems.append("vda.broker.client_id: 1 to 23 letters, digits, - or _ (what every MQTT broker accepts)")
     enabled = control.bool("enabled", False) or (env.get("STYRI_CONTROL") or "").strip().lower() in ("1", "true", "yes")
@@ -784,7 +796,7 @@ def _settings(data: dict, env: dict, problems: list[str]) -> Settings:
                     stop_requires_login=control.bool("stop_requires_login", False),
                     interface=vda.str("interface", Settings.interface), vda_used="vda" in data,
                     broker=Broker(url=url, bind=b.str("bind"), port=int(b.num("port", Broker.port, positive=True)),
-                                  tls_cert=b.str("tls_cert"), tls_key=b.str("tls_key"),
+                                  tls_cert=b.str("tls_cert"), tls_key=b.str("tls_key"), tls_ca=b.str("tls_ca"),
                                   username=b.str("username"), password_env=b.str("password_env"),
                                   client_id=b.str("client_id")))
 

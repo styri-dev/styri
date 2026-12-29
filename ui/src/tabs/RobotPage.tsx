@@ -5,7 +5,7 @@ import { listenNote, ModeBadge, MODE_WORD, modeOf, RUN_BY_CONFLICT_NOTE, RUN_BY_
 import { useKeepScroll } from "../control/keepScroll";
 import { RobotCard, TaskPanel } from "../control/RobotCard";
 import { Sec } from "../control/Section";
-import { auditView, PROTOCOL, type RobotView } from "../view";
+import { auditView, protocolOf, type RobotView } from "../view";
 
 const AUDIT_EVERY_MS = 2000;
 const HISTORY_ROWS = 10;
@@ -75,6 +75,8 @@ function MoreDetails({ ctx, r, snap }: { ctx: PanelContext; r: RobotModel; snap?
   const actions = (f.protocolFeatures?.agvActions ?? []).map((a: any) => a.actionType).filter(Boolean);
   const facts: [string, unknown][] = [["Robot ID", r.id], ["Serial", f.serialNumber], ["Series", type.seriesName],
     ["Class", type.agvClass], ["Kinematic", type.agvKinematic], ["Spec version", f.version],
+    ["Messages", r.intake ? `${r.intake.received} received, ${r.intake.dropped} dropped, ${r.intake.flawed} used in part` : null],
+    ...(r.intake?.problems ?? []).map((p): [string, unknown] => [`In ${p.topic}`, `${p.what} (${p.count}×)`]),
     ["Max speed", f.physicalParameters?.speedMax != null ? `${Number(f.physicalParameters.speedMax).toFixed(2)} m/s` : null],
     ["Max load", type.maxLoadMass != null ? `${type.maxLoadMass} kg` : null], ["Supported actions", actions.join(" · ")],
     ["ROS 2 domain", r.protocol === "ros2" ? snap?.domain ?? ctx.state.hello?.domain : null],
@@ -110,7 +112,7 @@ function Errors({ r }: { r: RobotModel }) {
     <Sec label="ERRORS · VDA 5050" testid="errors">
       {r.errors.length === 0 && <span className="panel__line">No errors reported.</span>}
       {r.errors.map((e) => (
-        <div key={`${e.type}-${e.description}`} className="err">
+        <div key={`${e.type}-${e.level}-${e.description}`} className="err">
           <span className={`mono small strong ${e.level === "FATAL" ? "tone-fault" : "tone-warn"}`}>{e.level === "FATAL" ? "◆" : "▲"} {e.level}</span>
           <span className="err__text"><span className="mono">{e.type}</span><span className="text-2">{e.description}</span></span>
         </div>
@@ -120,8 +122,8 @@ function Errors({ r }: { r: RobotModel }) {
 }
 
 /** Mapped topics that aren't working, with what to do about it. */
-function MappingBanner({ rows }: { rows: MappingRow[] }) {
-  const bad = rows.filter((r) => r.status === "missing" || r.status === "error");
+function MappingBanner({ rows, why }: { rows: MappingRow[]; why?: string | null }) {
+  const bad = rows.filter((r) => r.status === "missing" || r.status === "error" || (r.status === "waiting" && r.detail.startsWith("Nothing publishes")));
   if (bad.length === 0) return null;
   return (
     <section className="mapbanner" role="status" data-testid="mapping-banner">
@@ -131,6 +133,7 @@ function MappingBanner({ rows }: { rows: MappingRow[] }) {
         <a href="#configuration" className="linksm">Configuration</a>
       </div>
       <ul>
+        {why && <li>{why}</li>}
         {bad.slice(0, 4).map((r) => (
           <li key={r.key}>
             <span className="strong">{r.label}</span>{" "}
@@ -206,12 +209,14 @@ function ModePanel({ ctx, r }: { ctx: PanelContext; r: RobotModel }) {
   const runBy = other === "control" ? otherSystem(r.run_by) : "";
   return (
     <Sec label="LISTEN OR CONTROL" className="modepanel" testid="mode-panel" data-mode={mode}
-      action={ctx.access.admin && !asking && (
-        <button type="button" className="btn-outline" data-testid="mode-change" onClick={() => setAsking(true)}>Switch to {MODE_WORD[other].toLowerCase()}</button>
+      action={ctx.access.admin && (!asking || r.listen_only) && (
+        <button type="button" className="btn-outline" data-testid="mode-change" disabled={!!r.listen_only}
+          title={r.listen_only ?? undefined} onClick={() => setAsking(true)}>Switch to {MODE_WORD[other].toLowerCase()}</button>
       )}>
       <span className="rsec__text">{what}</span>
-      {!ctx.access.admin && <span className="small text-3">Only an admin can change it.</span>}
-      {ctx.access.admin && asking && (
+      {r.listen_only && <span className="small text-2" data-testid="listen-only">{r.listen_only}.</span>}
+      {!r.listen_only && !ctx.access.admin && <span className="small text-3">Only an admin can change it.</span>}
+      {ctx.access.admin && asking && !r.listen_only && (
         <div className="ask" data-testid="mode-confirm" data-run-by={runBy || undefined}>
           {runBy
             ? <div className="ask__text"><span className="ask__title" data-testid="mode-conflict"><span className="keepcase">{r.name}</span> is run by {runBy}. Commands from Styri may conflict with it. Switch to control?</span></div>
@@ -295,7 +300,7 @@ export function RobotPage({ ctx, name, back }: { ctx: PanelContext; name: string
             {v.fresh && <span className={`mono small ${ctx.disc ? "text-1" : "text-3"}`}>{v.fresh}</span>}
           </div>
           <div className="detail__meta">
-            <span className="badge-protocol" data-protocol={r.protocol}>{PROTOCOL[r.protocol]}</span>
+            <span className="badge-protocol" data-protocol={r.protocol}>{protocolOf(r)}</span>
             <ModeBadge r={r} />
             {v.paused && <span className="chip-paused chip-paused--detail" title={v.pausedText?.long} data-testid="paused">❚❚ {v.pausedText?.short}</span>}
             {maker && <span className="small text-2">{maker} ·</span>}
@@ -315,7 +320,7 @@ export function RobotPage({ ctx, name, back }: { ctx: PanelContext; name: string
         )}
         <div className="detail__body">
           <div className="detail__main">
-            {!ctx.disc && <MappingBanner rows={snap?.mappings ?? []} />}
+            {!ctx.disc && <MappingBanner rows={snap?.mappings ?? []} why={snap?.ros_problem} />}
             {r.vehicle_stop && <p className="vstop" role="alert">Vehicle safety stop active. Reset it at the vehicle.</p>}
             {r.warnings.map((w) => <p key={w} className="tone-warn small" role="status">{w}</p>)}
             {access.auth && <ModePanel ctx={ctx} r={r} />}

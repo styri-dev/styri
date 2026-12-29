@@ -27,7 +27,7 @@ from websockets.exceptions import ConnectionClosed
 from websockets.datastructures import Headers
 from websockets.http11 import Request, Response
 
-from . import __version__, model, protocol
+from . import __version__, model, protocol, support
 from .holds import Holds
 from .audit import Activity, AuditLog
 from .config import Config
@@ -142,6 +142,7 @@ class BridgeServer:
         self.http_who: Callable[[Request], object | None] = lambda request: None
         self._loop: asyncio.AbstractEventLoop | None = None
         self._snapshots: dict[int, dict] = {}
+        self.last_fleet: dict | None = None  # the last fleet message, as sent
         # Extension points (see extensions.py). Empty in Styri Core.
         self.actions: dict[str, Action] = {}
         self.routes: dict[str, Route] = {"/site/map": self._site_image}
@@ -303,6 +304,8 @@ class BridgeServer:
     def fleet(self) -> dict:
         """Every shown robot's model, from the latest snapshots."""
         self._log_stops()
+        if self.vda is not None:
+            self.vda.refresh()
         for hook in self.on_fleet:
             hook()
         settings = self.cfg.mapping.settings
@@ -310,12 +313,15 @@ class BridgeServer:
                    "broker": self.vda.status() if self.vda is not None else None, "stop_all": self._stop_all_progress(),
                    "robots": [model.describe(r, self._snapshots[r.index], self.site.graph, settings.max_off_graph)
                               for r in self.robots if r.index in self._snapshots]}
+        self.last_fleet = message
         self.holds.update(message["robots"], time.monotonic())
         for hook in self.on_fleet_built:
             try:
                 hook(message)
             except Exception:  # an extension's trouble mustn't stop the panel
                 logger.exception("on_fleet_built hook")
+        if self.vda is not None:
+            self.vda.shown()
         return message
 
     def _stop_all_progress(self) -> dict | None:
@@ -345,6 +351,11 @@ class BridgeServer:
                 self.publish_threadsafe(self.fleet())
             except Exception:
                 logger.exception("fleet message failed")
+            if self.cfg.audit_db != ":memory:":
+                try:
+                    support.answer(self, Path(self.cfg.audit_db).parent)
+                except Exception:
+                    logger.exception("diagnostics export")
             await asyncio.sleep(SNAPSHOT_PERIOD)
 
     # ---- HTTP -----------------------------------------------------------

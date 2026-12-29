@@ -2,7 +2,7 @@ import { type CSSProperties, type PointerEvent, useEffect, useLayoutEffect, useM
 import type { PanelContext, SendPlan, SendStop } from "../App";
 import type { GraphNode, RobotModel } from "../bridge";
 import { MODE_WORD, modeOf, otherSystem } from "../control/Mode";
-import { destOf, nodeName, progressOf, PROTOCOL, type RobotView, type VerdictKey } from "../view";
+import { destOf, nodeName, progressOf, protocolOf, type RobotView, type VerdictKey } from "../view";
 import { addEdge, addNode, findRoute, type Graph, moveNode, removeEdge, removeNode } from "./graphEdit";
 
 type Tool = "move" | "add" | "connect" | "delete";
@@ -183,7 +183,7 @@ function NoMap({ ctx }: { ctx: PanelContext }) {
           <button key={v.r.name} type="button" className="nomap__row" data-robot={v.r.name} onClick={() => ctx.openRobot(v.r.name)}>
             <span className={`mono nomap__glyph v-${v.key}`}>{v.glyph}</span>
             <span className="flist__two">
-              <span><span className="mono strong">{v.r.name}</span> <span className="xsmall text-3">{[PROTOCOL[v.r.protocol], MODE_WORD[modeOf(v.r)], v.r.vendor].filter(Boolean).join(" · ")}</span></span>
+              <span><span className="mono strong">{v.r.name}</span> <span className="xsmall text-3">{[protocolOf(v.r), MODE_WORD[modeOf(v.r)], v.r.vendor].filter(Boolean).join(" · ")}</span></span>
               <span className={`small ${v.sideTone === "text-2" ? "text-2" : `v-${v.sideTone}`}`}>{v.side}</span>
             </span>
             <span className="mono">{v.battery} %</span>

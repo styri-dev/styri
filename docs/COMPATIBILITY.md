@@ -9,7 +9,7 @@ Tested against simulators; real-robot results are added as they're run.
 | | Supported |
 |---|---|
 | ROS 2 | Humble and Jazzy robots; Fast DDS and Cyclone DDS |
-| VDA 5050 | 2.0 and 2.1. Not 1.1 or 3.0: see [VDA 5050 versions](#vda-5050-versions) |
+| VDA 5050 | 2.0 and 2.1, and 1.1 to watch. Not 3.0: see [VDA 5050 versions](#vda-5050-versions) |
 | Nav2 | `NavigateToPose`, on Jazzy; goals are cancelled through its standard action |
 | Architectures | amd64 and arm64 |
 
@@ -30,8 +30,13 @@ overhanging obstacles, or a robot that isn't round all make it less accurate.
 
 ## VDA 5050 versions
 
-Styri 3.2 supports VDA 5050 **2.0 and 2.1**. It doesn't support **3.0**, released in
-March 2026, or 1.1.
+Styri supports VDA 5050 **2.0 and 2.1**, shows **1.1**, and doesn't support **3.0**, released in
+March 2026. Vehicles on different versions can share a broker; each shows its own version.
+
+A **1.1** vehicle (after 3.2.0) shows like any other: state, battery, position, order, faults. It is
+**Listen only in this version**: the switch to Control is off, with the reason, and Styri refuses every
+command to it, Operator stop included. A vehicle that `styri.yaml` puts in Control drops to Listen when it
+says it speaks 1.1, and stays there until an admin switches it. There is no official schema for 1.1: Styri checks the fields it reads.
 
 A 3.0 vehicle shows as **UNSUPPORTED** with "Unsupported: VDA 5050 3.0", never OK,
 whether it's online or not. 3.0 renamed fields Styri relies on, so for that vehicle:

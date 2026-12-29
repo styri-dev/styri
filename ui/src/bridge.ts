@@ -67,7 +67,16 @@ export interface Command {
 
 export type StopStatus = "sent" | "stopped" | "no_reply" | "not_confirmed" | "cant_confirm";
 export interface StopAllRun { id: number; robots: Record<string, StopStatus> }
-export interface Broker { connected: boolean; url: string; unconfigured: string[] }
+export interface Broker {
+  connected: boolean;
+  url: string;
+  interface?: string; // vda.interface: the name Styri reads robots under
+  unconfigured: string[];
+  problem?: { title: string; text: string } | null; // why it can't be used, in words
+  found?: FoundRobot[]; // on the broker, not in styri.yaml, under any interface name
+}
+/** A VDA 5050 robot on the broker that styri.yaml doesn't list. */
+export interface FoundRobot { interface: string; manufacturer: string; serial: string; version: string; online: boolean | null }
 
 export interface Capabilities {
   can_teleop: boolean;
@@ -118,6 +127,7 @@ export interface RobotModel {
   run_by_conflict?: boolean; // in listen, but the label says Styri
   load: number | null;
   task: { id: string | null; state: "idle" | "active" | "paused" | "failed" | "done"; last_node: string | null; route: string[]; nodes_total: number };
+  ros_problem?: string | null; // nothing on its ROS domain: why, in words
   capabilities: Capabilities;
   limits: { max_linear: number; max_angular: number };
   // Control robots: the joystick's obstacle check (null: no lidar mapped) and what the robot was last told.
@@ -125,6 +135,11 @@ export interface RobotModel {
     sent: [number, number] | null } | null;
   points: string[];
   vehicle_stop: boolean;
+  protocol_version?: string | null; // VDA 5050: "1.1", "2.0", "2.1", as the robot says
+  listen_only?: string | null; // why it can't be put in control: "VDA 5050 1.1: Listen only in this version"
+  // What its messages were like since Styri started.
+  intake?: { received: number; dropped: number; flawed: number; late: number; repeated: number; retained: number; clock_offset: number | null;
+    problems: { topic: string; what: string; count: number }[] } | null;
   unsupported?: string | null; // e.g. "VDA 5050 3.0": never OK, Operator stop only
   stop: StopStatus | null; // the last Operator stop
   stop_at: number | null; // unix seconds it stood still
@@ -236,6 +251,7 @@ export interface Snapshot {
   status: Tile | null; // the robot's own status, when mapped
   fields: Tile[]; // custom fields, up to 5
   mappings: MappingRow[];
+  ros_problem?: string | null; // why nothing is found on this ROS domain, in words
   last_message: { age: number | null; topic: string | null };
   topics: TopicRow[];
   seen: string[];

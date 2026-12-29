@@ -250,9 +250,9 @@ export function Banners({ ctx }: { ctx: PanelContext }) {
         <Banner testid="reconnecting" tone="info" glyph="▲" title={`Reconnecting… attempt ${Math.max(1, state.attempts)}`}
           body={`Panel disconnected: stop robots with their own controls. Values below are frozen at ${clock(new Date(state.frozenAt ?? now))}.`} />
       )}
-      {state.broker && !state.broker.connected && !disc && (
-        <Banner testid="broker" tone="info" glyph="▲" title="Broker unreachable"
-          body={`${state.broker.url} is not answering. VDA 5050 robots show as offline. ROS 2 robots are unaffected.`} />
+      {state.broker && (!state.broker.connected || state.broker.problem) && !disc && (
+        <Banner testid="broker" tone="info" glyph="▲" title={state.broker.problem?.title ?? "Broker unreachable"}
+          body={state.broker.problem?.text ?? `${state.broker.url} is not answering. VDA 5050 robots show as offline. ROS 2 robots are unaffected.`} />
       )}
       {ends && access.loggedIn && left > 0 && (
         <Banner testid="session" tone="info" glyph="i" title={`Session ends in ${Math.max(1, Math.ceil(left / 60000))} min`}

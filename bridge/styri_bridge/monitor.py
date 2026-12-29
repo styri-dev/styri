@@ -26,6 +26,7 @@ WAITING = "Waiting for first message."  # until the robot's first reading after 
 INFRA_TOPICS = {"/rosout", "/parameter_events"}
 
 RATE_WINDOW = 5.0  # seconds of history used for the Hz figure
+GONE = 30.0  # seconds a fault must be gone before its return is logged again
 NO_ROBOT_GRACE = 30.0  # seconds before "no robot topics" is logged
 MISSING_GRACE = 6.0  # seconds of discovery before a mapped topic counts as missing
 
@@ -137,6 +138,9 @@ class Monitor:
         # Remembered levels, for transitions.
         self._levels: dict[str, str] = {k: "ok" for k in self.values}
         self._diag_levels: dict[str, int] = {}
+        self._diag_gone: dict[str, float] = {}  # a fault no longer reported -> since when
+        self.publishers: dict[str, int] = {}  # mapped topic -> how many publish it, where the protocol can tell
+        self.ros_problem: str | None = None  # why nothing is found on this ROS domain, in words
         self._overall = None
         # Extra readers of a topic, beyond the tiles (the pose, a Nav2 goal's status).
         self.taps: dict[str, Callable[[Any], None]] = {}
@@ -301,6 +305,13 @@ class Monitor:
             if not diag_stale and level in (1, 2):
                 reasons.append(("fault" if level == 2 else "warn", f"{name} reports {message or 'a problem'}."))
 
+        # Some robots stop listing a fault instead of saying it's OK. One that flickers is logged once.
+        for name in list(self._diag_levels):
+            if name in self.diag:
+                self._diag_gone.pop(name, None)
+            elif now - self._diag_gone.setdefault(name, now) > GONE:
+                del self._diag_levels[name], self._diag_gone[name]
+
         all_stale = bool(robot_readings) and all(self._stale(r, now, after) for r, after in robot_readings)
         if all_stale:
             last = max(r.at for r, _ in robot_readings)
@@ -346,6 +357,7 @@ class Monitor:
             "status": tiles.get("status"),
             "fields": [tiles[k] | {"key": k} for k in tiles if k.startswith("field")],
             "mappings": mappings,
+            "ros_problem": self.ros_problem,
             "last_message": {"age": None if newest is None else round(now - newest.last, 2),
                              "topic": None if newest is None else newest.name},
             "topics": topics,
@@ -410,7 +422,7 @@ class Monitor:
                     row.update(status="waiting", detail="Looking for it on the network…")
                 else:
                     row["suggestions"] = suggest(topic, seen)
-                    row.update(status="missing", detail="Not on the network.")
+                    row.update(status="missing", detail=f"Not on the network. {self.ros_problem or ''}".strip())
                     if topic not in self._missing_logged:
                         self._missing_logged.add(topic)
                         hint = f" Did you mean {row['suggestions'][0]}?" if row["suggestions"] else ""
@@ -433,6 +445,9 @@ class Monitor:
             elif tiles[key]["stale"]:
                 row.update(status="stale", detail=f"No update for {tiles[key]['age']:.0f} s "
                                                   f"(stale after {v.stale_after:g} s).")
+            if row["status"] in ("waiting", "stale") and self.publishers.get(topic) == 0:
+                row["detail"] = "Nothing publishes it now: " + ("something on the network only listens for it." if t.last is None
+                                                                else "its publisher is gone.")
             if row["status"] == "ok":
                 self._missing_logged.discard(topic)
             if row["status"] != "error":

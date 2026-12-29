@@ -68,6 +68,9 @@ class Live:
     factsheet: dict | None = None
     vehicle_stop: bool = False    # the vehicle reports its own safety stop is active
     unsupported: str | None = None  # e.g. "VDA 5050 3.0": a protocol version Styri can't read or command
+    read_only: str | None = None  # e.g. "VDA 5050 1.1": read in full, and always in listen
+    intake: dict | None = None    # what its messages were like: vda/intake.py's Log.describe()
+    version: str | None = None    # the protocol version it speaks: "1.1", "2.0", "2.1"
     # The last Operator stop. Progress lives here, apart from the robot's health.
     stop_sent_at: float | None = None
     stop_replied: bool = False    # the robot has said something since
@@ -112,7 +115,9 @@ def capabilities(robot: RobotMap, live: Live) -> dict:
         return {"can_teleop": moves and bool(link.cmd_vel), "can_waypoint": moves and bool(link.nav2_action),
                 "can_pause": moves and bool(link.pause_topic), "can_cancel": moves and bool(link.nav2_action),
                 "can_stop": bool(link.cmd_vel or link.nav2_action)}
-    if live.unsupported:  # its messages can't be read reliably: Operator stop only
+    if live.read_only:
+        return dict(NO_CONTROLS)
+    if live.unsupported:  # Operator stop only
         return {"can_teleop": False, "can_waypoint": False, "can_pause": False, "can_cancel": False,
                 "can_stop": bool({"startPause", "cancelOrder"} & set(link.instant_actions))}
     allowed = set(link.instant_actions)
@@ -127,8 +132,19 @@ def capabilities(robot: RobotMap, live: Live) -> dict:
             "can_stop": bool({"startPause", "cancelOrder"} & set(link.instant_actions))}
 
 
+def listen_only(view: RobotView) -> str | None:
+    """Why this robot can't be put in control, whoever asks. None for one that can."""
+    return f"{view.live.read_only}: Listen only in this version" if view.live.read_only else None
+
+
 def controlled(view: RobotView) -> bool:
-    return view.control_mode == "control"
+    return view.control_mode == "control" and listen_only(view) is None
+
+
+def refusal(view: RobotView) -> str:
+    """What a refused command to a robot in listen is answered with."""
+    why = listen_only(view)
+    return f"{why}. Styri sends it nothing." if why else LISTEN_ONLY
 
 
 def allowed(view: RobotView) -> dict:
@@ -146,7 +162,7 @@ def overlay_health(view: RobotView, snap: dict) -> None:
 
 
 def unsupported_line(what: str) -> str:
-    return f"Unsupported: {what}. Styri supports VDA 5050 2.0 and 2.1: see COMPATIBILITY.md."
+    return f"Unsupported: {what}. Styri supports VDA 5050 1.1, 2.0 and 2.1: see COMPATIBILITY.md."
 
 
 def has_speed_feedback(robot: RobotMap) -> bool:
@@ -271,7 +287,7 @@ def off_graph(view: RobotView, pose: dict | None, graph: Graph | None, limit: fl
     """How far a vehicle on the graph's orders is from its route, in metres. ROS 2 robots plan their own way."""
     if view.map.link.protocol != "vda5050" or graph is None or pose is None:
         return None
-    if other_map(view.map.link.protocol, pose, graph):
+    if other_map(view.map.link.protocol, pose, graph) or far_off(pose, graph):
         return None  # on another map: its x/y say nothing about this site's route
     off = graph.off_graph(pose["x"], pose["y"], limit)
     return None if off is None else round(off, 1)
@@ -292,6 +308,17 @@ def other_map(protocol: str, pose: dict | None, graph: Graph | None) -> str | No
         return None if frame == "map" or frame.endswith("/map") else map_id
     maps = graph.maps() if graph is not None else set()
     return None if not maps or map_id in maps else map_id
+
+
+FAR = 5000.0  # metres from the nearest node: not a position on this floor plan
+
+
+def far_off(pose: dict | None, graph: Graph | None) -> str | None:
+    """How far off the floor plan a position is, when it can't be on it: another origin, or a map_offset that's missing.
+    Drawn, it would shrink the site to a dot."""
+    near = graph.nearest(pose["x"], pose["y"]) if pose and graph is not None else None
+    off = math.hypot(near.x - pose["x"], near.y - pose["y"]) if near else 0.0
+    return f"{off / 1000:,.0f} km away" if off > FAR else None
 
 
 RUN_BY_STYRI = "Styri"
@@ -317,15 +344,16 @@ def describe(view: RobotView, snap: dict, graph: Graph | None = None, off_limit:
     age = snap["last_message"]["age"]
     tile = lambda key: snap[key]["value"] if isinstance(snap[key].get("value"), (int, float)) else None  # noqa: E731
     pose = to_site(live.pose, robot.link.map_offset)
+    far = far_off(pose, graph)
     return {
         "index": view.index, "id": view.id, "name": view.name, "protocol": robot.link.protocol,
         "vendor": robot.link.vendor, "model": robot.link.model,
-        "verdict": VERDICTS[snap["health"]["level"]], "reason": snap["health"]["line"],
-        "battery": tile("battery"), "voltage": tile("voltage"), "errors": live.errors, "warnings": live.warnings,
+        "verdict": VERDICTS[snap["health"]["level"]], "reason": snap["health"]["line"], "ros_problem": snap.get("ros_problem"),
+        "battery": tile("battery"), "voltage": tile("voltage"), "errors": live.errors, "warnings": live.warnings + ([f"This robot's position is {far} from the floor plan: set map_offset for it"] if far else []),
         "last_seen": None if age is None else round(time.time() - age, 1), "stale": is_stale(view, snap),
         "online": live.online, "pose": pose, "velocity": live.velocity, "driving": live.driving, "paused": live.paused,
         "paused_by": live.paused_by if live.paused else None, "driver": live.driver,
-        "off_graph": off_graph(view, pose, graph, off_limit), "other_map": other_map(robot.link.protocol, pose, graph),
+        "off_graph": off_graph(view, pose, graph, off_limit), "other_map": other_map(robot.link.protocol, pose, graph) or far,
         "mode": live.mode, "load": live.load,
         "task": {"id": live.task_id, "state": "paused" if live.paused and live.task_state == "active" else live.task_state,
                  "last_node": live.last_node, "route": live.route, "nodes_total": live.route_total},
@@ -333,7 +361,8 @@ def describe(view: RobotView, snap: dict, graph: Graph | None = None, off_limit:
         "run_by": view.run_by, "run_by_shown": run_by_shown(view.control_mode, view.run_by),
         "run_by_conflict": run_by_conflict(view.control_mode, view.run_by),
         "limits": {"max_linear": robot.link.max_linear, "max_angular": robot.link.max_angular}, "points": [p[0] for p in robot.link.points],
-        "vehicle_stop": live.vehicle_stop, "unsupported": live.unsupported, "factsheet": live.factsheet, "stop": stop_status(view),
+        "vehicle_stop": live.vehicle_stop, "unsupported": live.unsupported, "listen_only": listen_only(view),
+        "protocol_version": live.version, "intake": live.intake, "factsheet": live.factsheet, "stop": stop_status(view),
         "stop_at": live.stop_at, "command": describe_command(live.command),
     }
 

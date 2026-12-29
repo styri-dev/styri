@@ -1,7 +1,7 @@
 import { type ReactNode, type Ref, useCallback, useRef } from "react";
 import type { PanelContext } from "../App";
 import { clock } from "../format";
-import { auditView, destOf, HARDWARE_STOP, progressOf, PROTOCOL, type RobotView, stopOnly, verbOf } from "../view";
+import { auditView, destOf, HARDWARE_STOP, progressOf, protocolOf, type RobotView, stopOnly, verbOf } from "../view";
 import { Spinner } from "./Header";
 import { DriveMap } from "./DriveMap";
 import { Joystick } from "./Joystick";
@@ -252,7 +252,7 @@ export function RobotCard({ ctx, v, where, ref, stats }: { ctx: PanelContext; v:
             </div>
             {!collapsed && (
               <div className="card__meta">
-                <span className="badge-protocol badge-protocol--sm" data-protocol={r.protocol}>{PROTOCOL[r.protocol]}</span>
+                <span className="badge-protocol badge-protocol--sm" data-protocol={r.protocol}>{protocolOf(r)}</span>
                 <ModeBadge r={r} size="sm" />
                 <span className="card__vendor">{[r.vendor, r.model].filter(Boolean).join(" ")}</span>
                 {v.fresh && <span className={`card__fresh ${disc ? "text-1" : "text-3"}`}>{v.fresh}</span>}

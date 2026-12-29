@@ -316,3 +316,65 @@ def test_only_an_admin_turns_on_styri_gives_the_orders():
         assert view(server, "agv-listen").control_mode == "listen"
         assert [r["kind"] for r in audit.commands(every=True) if r["command"] == "SITE_ORDERS"] == ["command_rejected"] * 2
     bridge(go)
+
+
+# ---- VDA 5050 1.1: Listen only ----------------------------------------------------
+
+WHY = "VDA 5050 1.1: Listen only in this version"
+
+
+def speaks(vda, serial, version, headers=[0]):
+    from test_vda import state
+    headers[0] += 1
+    body = {**state(), "headerId": headers[0], "version": version, "serialNumber": serial}
+    vda.on_message(f"uagv/v{version[0]}/acme/{serial}/state", json.dumps(body).encode())
+
+
+def test_a_1_1_robot_is_listen_only_whoever_asks_and_however(tmp_path):
+    path = str(tmp_path / "modes.json")
+
+    async def go(url, server, audit, sinks, vda):
+        async with connect(url) as ws:
+            await log_in(ws, "admin", ADMIN_PW)
+            speaks(vda, "SN-L", "1.1.0")
+            reply = await ask(ws, action="SET_MODE", robot="agv-listen", mode="control")
+            assert reply["type"] == "error" and reply["error"] == f"{WHY}."
+            # styri.yaml puts this one in control: it was, until it said which version it speaks.
+            assert view(server, "agv-ctl").control_mode == "control"
+            speaks(vda, "SN-C", "1.1.0")
+            for name in ("agv-ctl", "agv-listen"):
+                r = next(r for r in server.fleet()["robots"] if r["name"] == name)
+                assert r["control_mode"] == "listen" and r["listen_only"] == WHY and not any(r["capabilities"].values())
+                for attempt in ATTEMPTS:
+                    reply = await ask(ws, **attempt, robot=name)
+                    assert reply["type"] == "error" and reply["error"].startswith(WHY), (attempt, reply)
+            assert (await ask(ws, action="SITE_ORDERS", on=True))["type"] == "ack"  # everyone else goes to control
+            assert {v.name: v.control_mode for v in server.robots} == {
+                "ros-ctl": "control", "ros-listen": "control", "agv-ctl": "listen", "agv-listen": "listen"}
+            assert (await ask(ws, action="OPERATOR_STOP_ALL"))["type"] == "ack"
+            # Under the service, the client itself refuses, even if something set the mode behind its back.
+            both = [view(server, n) for n in ("agv-ctl", "agv-listen")]
+            for v in both:
+                v.control_mode = "control"
+                for call in (vda.pause, vda.resume, vda.cancel, vda.operator_stop, lambda v: vda.goal(v, node_id="b")):
+                    with pytest.raises(VdaError, match="Listen only in this version"):
+                        await call(v)
+            await vda._request_factsheets()
+            assert vda.mqtt.sent == []
+        [dropped] = [r for r in audit.commands("agv-ctl") if r["command"] == "SET_MODE" and r["kind"] == "command"]
+        assert dropped["user"] == "Styri" and dropped["payload"] == {"from": "control", "to": "listen", "by": WHY}
+    bridge(go, modes=Modes(path))
+    assert Modes(path).start("agv-ctl", "control") == "listen"  # and still after a restart
+
+
+def test_a_robot_that_then_claims_2_x_stays_in_listen_until_an_admin_says_so():
+    async def go(url, server, audit, sinks, vda):
+        speaks(vda, "SN-C", "1.1.0")
+        speaks(vda, "SN-C", "2.1.0")
+        assert view(server, "agv-ctl").control_mode == "listen"
+        async with connect(url) as ws:
+            await log_in(ws, "admin", ADMIN_PW)
+            assert (await ask(ws, action="PAUSE", robot="agv-ctl"))["type"] == "error"
+            assert (await ask(ws, action="SET_MODE", robot="agv-ctl", mode="control"))["type"] == "ack"
+            assert (await ask(ws, action="PAUSE", robot="agv-ctl"))["type"] == "ack"
+    bridge(go)

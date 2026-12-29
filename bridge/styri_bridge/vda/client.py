@@ -1,8 +1,9 @@
 """VDA 5050 vehicles, over MQTT, into the unified robot model.
 
 One asyncio task beside the rclpy bridge. It subscribes to every vehicle on the
-broker, feeds the configured ones' monitors and `Live`, and notes the others
-for `styri check`. With control off it has no way to publish: `send` refuses.
+broker, feeds the configured ones' monitors and `Live`, and lists the others
+for the panel and `styri check`. What they send is read by intake.py, which survives
+anything. With control off it has no way to publish: `send` refuses.
 It refuses too for a vehicle in listen mode: another system gives that one its orders.
 """
 
@@ -17,15 +18,17 @@ import re
 import secrets
 import ssl
 import time
+from collections import deque
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
 import aiomqtt
 
-from ..mapping import Settings
-from ..model import LISTEN_ONLY, RobotView, controlled, saw_motion
+from ..mapping import Settings, mask
+from ..model import RobotView, controlled, listen_only, refusal, saw_motion
 from ..sitemap import ON_EDGE, Graph, to_site
-from . import orders, schema
+from . import intake, orders, schema
+from .trouble import Trouble, explain, refused_topics
 
 logger = logging.getLogger("styri_bridge")
 
@@ -37,7 +40,8 @@ STOP_RETRY = 1.0       # seconds between Operator stop retries, until the vehicl
 STOP_GIVE_UP = 15.0    # seconds, then the panel says it isn't confirmed
 FACTSHEET_RETRY = 10.0  # seconds
 DEFAULT_VERSION = "2.1.0"
-SUPPORTED_MAJORS = {"2"}  # VDA 5050 2.0 and 2.1. Not 1.1 or 3.0: docs/COMPATIBILITY.md
+SUPPORTED_MAJORS = {"1", "2"}  # read: VDA 5050 1.1, 2.0 and 2.1. Not 3.0: docs/COMPATIBILITY.md
+COMMAND_MAJORS = {"2"}  # and sent every command Styri has; 1.1 is shown only
 NOT_A_FAULT = {"noOrderToCancel"}  # what a vehicle reports when Operator stop finds no order
 
 
@@ -51,8 +55,17 @@ def already(error: dict, paused: bool) -> str | None:
         return None
     return refs.get("actionId") or kind
 OTHER_DEPTHS = (1, 2, 3)  # interface names this many levels deep are watched for vehicles on another one
+SCAN = 35.0  # seconds: how long states are watched under any interface name too, for robots with no connection topic
+SCAN_EVERY = 600.0  # seconds
+BACK_AFTER = 2.0  # seconds: a state this long after "offline" means it's back; sooner, it was already on its way
+FAULTS = 8  # errors named in the one line that says why a robot isn't OK
+HOLD = 10.0  # seconds a warning about bad messages stays after the last one
+LOG_AGAIN = 600.0  # seconds before the same trouble with one robot's messages is logged again
+CHECK_EVERY = 1.0  # seconds between full schema checks of a topic whose messages have been valid
+MAX_FOUND = 200  # robots listed that aren't in styri.yaml
+FOUND_LOGGED = 10  # of those, how many get an Activity line of their own
 SETTLE = 10.0  # seconds: a broker that drops Styri sooner after the wide subscription gets the narrow one
-MAJOR = re.compile(r"v\d+")
+MAJOR = re.compile(r"[vV]?\d+(\.\d+)*")  # the standard says "v2"; some vehicles say "2", "V2" or "v2.1"
 
 
 class VdaError(RuntimeError):
@@ -65,17 +78,33 @@ class Vehicle:
     headers: dict = field(default_factory=dict)  # topic -> last headerId
     version: str = DEFAULT_VERSION
     orders_sent: int = 0
-    invalid_seen: set = field(default_factory=set)
     cancelled: str | None = None  # the order Styri cancelled: a cleared order then means idle, not done
     stop_until: float = 0.0
     state: dict | None = None
-    already_noted: set = field(default_factory=set)  # actions refused as already done, logged once each
+    already_noted: deque = field(default_factory=lambda: deque(maxlen=50))  # actions refused as already done, logged once each
     next_factsheet_request: float = 0.0
+    log: intake.Log = field(default_factory=intake.Log)
+    flawed_at: dict = field(default_factory=dict)   # topic -> when its last bad message came
+    flawed_why: dict = field(default_factory=dict)  # topic -> what was wrong with it
+    logged_at: dict = field(default_factory=dict)   # topic -> when that was last logged
+    checked_at: dict = field(default_factory=dict)  # topic -> last full schema check, while its messages are valid
+    offline_at: float | None = None  # when it, or its last will, said offline; None once it's back
+    errors: list = field(default_factory=list)  # in its last state
+    unshown: dict = field(default_factory=dict)  # errors no panel update has shown yet: (type, level) -> error
+    not_localised: bool = False
+    mistaken: str | None = None  # it's on the broker under a name that differs only in case or spacing
 
     @property
     def key(self) -> tuple[str, str]:
         link = self.view.map.link
         return link.manufacturer, link.serial
+
+
+def _same_name(a: tuple[str, str], b: tuple[str, str]) -> bool:
+    """The same name but for case, spaces and punctuation: "acme robotics" and "ACME_Robotics"."""
+    def plain(key):
+        return re.sub(r"[\W_]+", "", "/".join(key)).casefold()
+    return a != b and plain(a) == plain(b)
 
 
 class VdaClient:
@@ -85,6 +114,8 @@ class VdaClient:
         self.env = os.environ if env is None else env
         self.vehicles = {v.key: v for v in (Vehicle(view) for view in views if view.map.link.protocol == "vda5050")}
         self.unconfigured: dict[tuple[str, str], float] = {}  # seen on the broker, not in styri.yaml
+        self.found: dict[tuple[str, str, str], dict] = {}  # the same, under any interface name: (interface, maker, serial)
+        self.trouble: Trouble | None = None  # why the broker can't be used, in words
         self.other_interfaces: dict[str, set[str]] = {}  # interface name -> vehicles publishing under it
         self.watch_others = True  # off once a broker refuses the wide connection subscription
         self.mqtt: aiomqtt.Client | None = None
@@ -93,7 +124,9 @@ class VdaClient:
         self.client_id = settings.broker.client_id or f"styri-{secrets.token_hex(8)}"
         self.connected = False
         self.seen_broker = False
+        self._subscribed_at: float | None = None
         self.on_sent = None  # test hook: (topic, message)
+        self.on_listen_only = None  # (view): it was in control and turned out to be one Styri may only listen to
         self.on_refused = None  # (view, topic): a message for a listen robot was refused, for the audit log
         for v in self.vehicles.values():
             v.view.live.online = False
@@ -102,8 +135,11 @@ class VdaClient:
     def status(self) -> dict:
         """For the panel: is the broker there, and who's on it that styri.yaml doesn't list?"""
         b = self.settings.broker
-        return {"connected": self.connected, "url": b.url or f"mqtt://{b.bind or '127.0.0.1'}:{b.port}",
-                "unconfigured": sorted(f"{m}/{s}" for m, s in self.unconfigured),
+        return {"connected": self.connected, "url": mask(b.url) if b.url else f"mqtt://{b.bind or '127.0.0.1'}:{b.port}",
+                "interface": self.settings.interface,
+                "problem": self.trouble.describe() if self.trouble else None,
+                "unconfigured": sorted(f"{m}/{s}" for m, s in list(self.unconfigured)),
+                "found": [{"interface": i, "manufacturer": m, "serial": s, **seen} for (i, m, s), seen in sorted(self.found.items())],
                 "other_interfaces": {i: sorted(w) for i, w in sorted(self.other_interfaces.items())}}
 
     def subscriptions(self) -> list[str]:
@@ -129,46 +165,89 @@ class VdaClient:
         tls = url.scheme == "mqtts"
         args: dict = {"hostname": url.hostname, "port": url.port or (8883 if tls else 1883)}
         if tls:
-            args["tls_context"] = ssl.create_default_context()
+            args["tls_context"] = ssl.create_default_context(cafile=b.tls_ca)  # tls_ca: a site's own CA; else the system's
         if b.username:
             args.update(username=b.username, password=self.env.get(b.password_env or ""))
         return args
 
     async def run(self) -> None:
         """Stay connected. A broker that goes away, or never comes, is reported once, and retried."""
-        failures = 0
+        failures, said = 0, None
         while True:
-            subscribed_at = None
+            self._subscribed_at = None
+            scan = None
             try:
                 async with aiomqtt.Client(identifier=self.client_id, **self._client_args()) as client:
-                    self.mqtt, self.connected, failures = client, True, 0
-                    self.seen_broker = True
+                    self.mqtt, self.connected, failures, said = client, True, 0, None
+                    self.seen_broker, self.trouble = True, None
                     self.activity.add("connection", "Connected to the MQTT broker", "vda")
-                    for topic in self.subscriptions():
-                        await client.subscribe(topic)
-                    subscribed_at = time.monotonic()
+                    await self._subscribe(client)
+                    self._subscribed_at = time.monotonic()
+                    if self.watch_others:
+                        scan = asyncio.create_task(self._scan(client))
                     async for message in client.messages:
-                        self.on_message(str(message.topic), message.payload)
+                        try:
+                            self.on_message(str(message.topic), message.payload, bool(message.retain))
+                        except Exception:  # one robot's message must never cost the others theirs
+                            logger.exception("Could not take in a message on %s", message.topic)
                         await self._request_factsheets()
-            except aiomqtt.MqttError as exc:
+            except (aiomqtt.MqttError, OSError, ValueError) as exc:  # OSError, ValueError: a CA file or an address that can't be used
                 self.mqtt = None
                 failures += 1
-                if self.watch_others and subscribed_at is not None and time.monotonic() - subscribed_at < SETTLE:
+                if self.watch_others and self._subscribed_at is not None and time.monotonic() - self._subscribed_at < SETTLE:
                     # Some brokers close the connection over a subscription their policy doesn't allow.
                     self.watch_others = False
                     logger.warning("The MQTT broker closed the connection right after Styri subscribed to "
                                    "connection messages under any interface name. Listening under '%s' only; "
                                    "vehicles on another interface name won't be reported.", self.settings.interface)
+                self.trouble = explain(exc, self.settings.broker, self.env)
                 if self.connected:
                     logger.warning("MQTT broker: %s", exc)
                     self.activity.add("warning", "Lost the MQTT broker: VDA 5050 robots are stale until it's back", "vda")
-                elif failures == REPORT_AFTER:  # the bundled broker takes a moment at start
+                elif said != self.trouble.title and (self.trouble.certain or failures >= REPORT_AFTER):
+                    # The bundled broker takes a moment at start; a refused login won't get better by waiting.
+                    said = self.trouble.title
                     logger.warning("MQTT broker: %s", exc)
-                    self.activity.add("warning", "Can't reach the MQTT broker: VDA 5050 robots are stale until it's up", "vda")
+                    self.activity.add("warning", self.trouble.line(), "vda")
                 self.connected = False
                 for v in self.vehicles.values():
                     v.view.live.online = False
+                    v.offline_at = None  # the broker went, not the robot: its next message says it's there
                 await asyncio.sleep(RECONNECT_AFTER)
+            finally:
+                if scan is not None:
+                    scan.cancel()
+
+    async def _subscribe(self, client) -> None:
+        topics = self.subscriptions()
+        refused = [t for t in topics if refused_topics(await client.subscribe(t))]
+        own = f"{self.settings.interface}/+/+/+/connection"
+        if self.watch_others and any(t.endswith("/connection") for t in refused) and own not in topics:
+            # It won't let Styri look under other interface names: then its own, which the wide one covered.
+            self.watch_others = False
+            if refused_topics(await client.subscribe(own)):
+                refused.append(own)
+        denied = [t for t in refused if t.startswith(self.settings.interface + "/")]
+        if denied:
+            self.trouble = Trouble("Broker login can't read VDA 5050 topics", f"The broker refused Styri's subscription to {denied[0]}. "
+                                   f"Allow this login to read {self.settings.interface}/#. It needs no right to publish while robots are in Listen.")
+            logger.warning("MQTT broker refused: %s", ", ".join(denied))
+            self.activity.add("warning", self.trouble.line(), "vda")
+
+    async def _scan(self, client) -> None:
+        """Now and then, watch states under any interface name for a while: some robots have no connection topic."""
+        topics = ["/".join(["+"] * (d + 3) + ["state"]) for d in OTHER_DEPTHS]
+        while self.watch_others:
+            try:
+                self._subscribed_at = time.monotonic()
+                for t in topics:
+                    await client.subscribe(t)
+                await asyncio.sleep(SCAN)
+                for t in topics:
+                    await client.unsubscribe(t)
+            except aiomqtt.MqttError:  # the connection went: run() deals with it
+                return
+            await asyncio.sleep(SCAN_EVERY)
 
     async def _request_factsheets(self) -> None:
         """Retained factsheets arrive by themselves; ask the vehicles that are up without one, if we may send."""
@@ -187,7 +266,7 @@ class VdaClient:
 
     # ---- incoming ---------------------------------------------------------
 
-    def on_message(self, topic: str, payload: bytes) -> None:
+    def on_message(self, topic: str, payload: bytes, retained: bool = False) -> None:
         # interface name (one or more levels) / major version / manufacturer / serial number / topic
         prefix = self.settings.interface + "/"
         parts = topic[len(prefix):].split("/") if topic.startswith(prefix) else []
@@ -199,58 +278,111 @@ class VdaClient:
         major, key, kind = parts[0], (parts[1], parts[2]), parts[3]
         vehicle = self.vehicles.get(key)
         if vehicle is None:
-            self.unconfigured[key] = time.monotonic()
+            if key in self.unconfigured or len(self.unconfigured) < MAX_FOUND:
+                self.unconfigured[key] = time.monotonic()
+            self._seen(self.settings.interface, *key, major, kind, payload)
             return
-        try:
-            message = json.loads(payload)
-        except (json.JSONDecodeError, UnicodeDecodeError):
-            self._invalid(vehicle, kind, ["not JSON"])
+        log = vehicle.log
+        log.received[kind] += 1
+        message, why = intake.parse(payload)
+        if message is None:
+            log.dropped += 1
+            log.note(kind, {"": f"{why}, dropped"}, payload)
+            self._invalid(vehicle, kind, why)
             return
-        if self._unsupported(vehicle, major, message):
+        if retained and kind in ("state", "visualization"):
+            log.retained += 1  # the last thing it said, perhaps long ago: the broker keeps it whether the robot is there or not
+            return
+        if not log.order(kind, message, payload):
+            return
+        unsupported = self._version(vehicle, major, message)
+        body, wrong = intake.read(kind, message, len(payload))
+        if unsupported:
             # Its fields differ from 2.x; read what still means the same, flag nothing as invalid.
-            vehicle.invalid_seen.clear()
-            wrong = [] if isinstance(message, dict) else ["not a JSON object"]
+            vehicle.flawed_at.clear()
         else:
-            wrong = schema.problems(kind, message)
+            wrong = self._problems(vehicle, kind, message, wrong)
+            if wrong:
+                log.flawed += 1
+                log.note(kind, wrong, payload)
+                where, words = next(iter(wrong.items()))
+                self._invalid(vehicle, kind, f"{where}: {words}")
+        vehicle.mistaken = None
+        vehicle.view.monitor.message(kind, intake.finite(message) if intake.NOT_FINITE.search(payload) else message)
+        if kind == "state":
+            self._on_state(vehicle, body)
+        elif kind == "connection":
+            self._on_connection(vehicle, body, message)
+        elif kind == "visualization":
+            self._on_position(vehicle, body)
+        elif kind == "factsheet":
+            vehicle.view.live.factsheet = body
+        self._warnings(vehicle)
+
+    def _problems(self, v: Vehicle, kind: str, message: dict, wrong: dict[str, str]) -> dict[str, str]:
+        """What `read` found, and what the official schema adds. The schemas are 2.x's: 1.1 never had any."""
+        now = time.monotonic()
+        if v.view.live.read_only or (not wrong and now - v.checked_at.get(kind, -CHECK_EVERY) < CHECK_EVERY):
+            return wrong
+        for line in schema.problems(kind, message):
+            where, _, words = line.partition(": ")
+            # The same field, said by both: Styri's own words are shorter.
+            if not any(re.sub(r"\.\d+", "[]", where) == w or w.startswith(f"{where}.") for w in wrong) and \
+                    not (where == "message" and any(f"'{w}'" in words for w in wrong)):
+                wrong[where] = words
         if wrong:
-            self._invalid(vehicle, kind, wrong)
-            if not isinstance(message, dict):
-                return
+            v.checked_at.pop(kind, None)
         else:
-            vehicle.invalid_seen.discard(kind)
-            self._warnings(vehicle)
-        monitor = vehicle.view.monitor
-        monitor.message(kind, message)
-        # Speak the vehicle's version, from its very first message.
-        if isinstance(message.get("version"), str):
-            vehicle.version = message["version"]
-        try:
-            if kind == "state":
-                self._on_state(vehicle, message)
-            elif kind == "connection":
-                self._on_connection(vehicle, message)
-            elif kind == "visualization":
-                self._on_visualization(vehicle, message)
-            elif kind == "factsheet":
-                vehicle.view.live.factsheet = message
-                self._warnings(vehicle)
-        except (AttributeError, KeyError, TypeError, ValueError) as exc:  # invalid, and already flagged
-            logger.info("Could not read %s from %s: %s", kind, vehicle.view.name, exc)
+            v.checked_at[kind] = now
+        return wrong
+
+    # ---- robots nobody listed -------------------------------------------------
+
+    def _seen(self, interface: str, maker: str, serial: str, major: str, kind: str, payload: bytes) -> None:
+        """A vehicle on the broker that isn't in styri.yaml: listed, with what it says about itself."""
+        key = (interface, maker, serial)
+        known = self.found.get(key)
+        if known is not None and kind != "connection" and known["version_from"] == "message":
+            return
+        if known is None and len(self.found) >= MAX_FOUND:
+            return
+        message, _ = intake.parse(payload)
+        said = message is not None and isinstance(message.get("version"), str)
+        _, version = intake.versions(major, message)
+        entry = self.found.setdefault(key, {"version": version, "version_from": "topic", "online": None})
+        if said:
+            entry.update(version=version, version_from="message")
+        if kind == "connection" and message is not None:
+            entry["online"] = intake.read("connection", message)[0]["connectionState"] == "ONLINE"
+        if known is not None:
+            return
+        for v in self.vehicles.values():
+            if interface == self.settings.interface and _same_name(v.key, (maker, serial)) and v.view.monitor.topics["state"].last is None:
+                v.mistaken = f"{maker}/{serial}"
+                self._warnings(v)
+        n = len(self.found)
+        if interface == self.settings.interface and n <= FOUND_LOGGED:
+            self.activity.add("connection", f"Seen on the broker, not in styri.yaml: {maker}/{serial} (VDA 5050 {version})", "vda")
+        elif n == FOUND_LOGGED + 1:
+            self.activity.add("connection", "More robots on the broker aren't in styri.yaml: see Configuration", "vda")
 
     def _other_interface(self, topic: str, payload: bytes) -> None:
-        """A VDA 5050 vehicle's connection message under another interface name: say so, once per name."""
+        """A VDA 5050 vehicle's message under another interface name: listed, and logged once per name."""
         levels = topic.split("/")
-        if len(levels) < 5 or levels[-1] != "connection" or not MAJOR.fullmatch(levels[-4]):
+        if len(levels) < 5 or levels[-1] not in ("connection", "state") or not MAJOR.fullmatch(levels[-4]):
             return
-        try:
-            message = json.loads(payload)
-        except (json.JSONDecodeError, UnicodeDecodeError):
+        interface, maker, serial, kind = "/".join(levels[:-4]), levels[-3], levels[-2], levels[-1]
+        if kind == "state" and (interface, maker, serial) in self.found:
             return
-        if not isinstance(message, dict) or "connectionState" not in message:
+        message, _ = intake.parse(payload)
+        if message is None or not message.keys() & ({"connectionState"} if kind == "connection" else {"operatingMode", "safetyState", "batteryState"}):
             return
-        interface, who = "/".join(levels[:-4]), f"{levels[-3]}/{levels[-2]}"
+        self._seen(interface, maker, serial, levels[-4], kind, payload)
+        who = f"{maker}/{serial}"
+        if interface not in self.other_interfaces and len(self.other_interfaces) >= MAX_FOUND:
+            return
         seen = self.other_interfaces.setdefault(interface, set())
-        if who in seen:
+        if who in seen or len(seen) >= MAX_FOUND:
             return
         seen.add(who)
         if len(seen) == 1:
@@ -259,112 +391,174 @@ class VdaClient:
             logger.warning("%s First seen: %s", text, who)
             self.activity.add("warning", text, "vda")
 
-    def _unsupported(self, v: Vehicle, topic_major: str, message: object) -> bool:
-        """A vehicle on a major version Styri doesn't speak is shown as unsupported, never OK."""
-        version = message.get("version") if isinstance(message, dict) else None
-        if isinstance(version, str) and version.split(".")[0]:
-            major, label = version.split(".")[0], ".".join(version.split(".")[:2])
-        else:
-            major = label = topic_major.removeprefix("v")
+    # ---- one vehicle's messages ---------------------------------------------------
+
+    def _version(self, v: Vehicle, topic_major: str, message: dict) -> bool:
+        """Which version it speaks. True for one Styri can't read: shown as unsupported, never OK."""
+        major, label = intake.versions(topic_major, message)
+        # Speak the vehicle's version, from its very first message.
+        if isinstance(message.get("version"), str) and intake.VERSION.fullmatch(message["version"]):
+            v.version = message["version"].strip()
         live = v.view.live
         was = live.unsupported
+        live.version = label
         live.unsupported = None if major in SUPPORTED_MAJORS else f"VDA 5050 {label}"
+        live.read_only = f"VDA 5050 {label}" if major in SUPPORTED_MAJORS - COMMAND_MAJORS else None
+        why = listen_only(v.view)
+        if why and v.view.control_mode == "control":
+            # styri.yaml or an admin said control before anyone knew its version. It stays in listen, even if a later
+            # message claims another version, until an admin switches it.
+            v.view.control_mode, v.stop_until = "listen", 0.0
+            logger.warning("%s: %s. Its mode is now listen", v.view.name, why)
+            v.view.monitor.activity.add("warning", f"Mode set to listen: {why}. Styri sends it nothing", "control")
+            if self.on_listen_only:
+                self.on_listen_only(v.view)
         if live.unsupported and live.unsupported != was:
             logger.warning("%s speaks %s, which Styri doesn't support", v.view.name, live.unsupported)
             v.view.monitor.activity.add("warning", f"Unsupported: {live.unsupported}. See COMPATIBILITY.md", "vda")
         return live.unsupported is not None
 
-    def _invalid(self, v: Vehicle, kind: str, wrong: list[str]) -> None:
-        if kind not in v.invalid_seen:
-            v.invalid_seen.add(kind)
-            logger.warning("%s: invalid %s: %s", v.view.name, kind, "; ".join(wrong))
-            v.view.monitor.activity.add("warning", f"Invalid {kind} message: {wrong[0]}", "vda")
+    def _invalid(self, v: Vehicle, kind: str, why: str) -> None:
+        now = time.monotonic()
+        fresh = now - v.flawed_at.get(kind, -HOLD) >= HOLD
+        v.flawed_at[kind] = now
+        if fresh:  # the words stay as they are while the trouble lasts, so the line on the panel doesn't jump about
+            v.flawed_why[kind] = why
+        if now - v.logged_at.get(kind, -LOG_AGAIN) >= LOG_AGAIN:
+            v.logged_at[kind] = now
+            logger.warning("%s: invalid %s: %s", v.view.name, kind, why)
+            v.view.monitor.activity.add("warning", f"Invalid {kind} message: {why}", "vda")
         self._warnings(v)
 
     def _warnings(self, v: Vehicle) -> None:
-        live = v.view.live
-        out = [f"Invalid {kind} messages from this robot" for kind in sorted(v.invalid_seen)]
+        live, now = v.view.live, time.monotonic()
+        out = []
+        if v.mistaken:
+            out.append(f"On the broker as \"{v.mistaken}\", but styri.yaml says \"{'/'.join(v.key)}\". Names must match exactly: change styri.yaml")
+        out += [f"Invalid {kind} messages from this robot: {v.flawed_why.get(kind)}" for kind, at in sorted(v.flawed_at.items())
+                if now - at < HOLD]
         if live.factsheet is not None:
-            listed = {a.get("actionType") for a in live.factsheet.get("protocolFeatures", {}).get("agvActions", [])
-                      if isinstance(a, dict)}
+            listed = {a["actionType"] for a in live.factsheet["protocolFeatures"]["agvActions"]}
             if listed and "startPause" not in listed:
                 out.append("This robot doesn't list startPause: Operator stop may let it drive on to its next node")
+        if v.not_localised:
+            out.append("This robot says its position isn't initialized: where it's drawn may be wrong")
+        if v.log.clock_words():
+            out.append(v.log.clock_words())
         if v.state is not None and self._cancel_held(v):
             out.append("Held, cancel pending")
         live.warnings = out
 
     @staticmethod
     def _cancel_held(v: Vehicle) -> bool:
-        return bool(v.state.get("paused")) and any(
-            a.get("actionType") == "cancelOrder" and a.get("actionStatus") in ("RUNNING", "INITIALIZING", "WAITING")
-            for a in v.state.get("actionStates", ()))
+        return v.state["paused"] and any(a["actionType"] == "cancelOrder" and a["actionStatus"] in ("RUNNING", "INITIALIZING", "WAITING")
+                                         for a in v.state["actionStates"])
 
-    def _on_connection(self, v: Vehicle, msg: dict) -> None:
-        online = msg.get("connectionState") == "ONLINE"
+    def _online(self, v: Vehicle, online: bool, why: str) -> None:
         if online != v.view.live.online:
-            v.view.monitor.activity.add("connection", "Online" if online else f"Offline ({msg.get('connectionState')})",
-                                        "vda")
+            v.view.monitor.activity.add("connection", why, "vda")
         v.view.live.online = online
+        v.offline_at = None if online else time.monotonic()
+
+    def _on_connection(self, v: Vehicle, body: dict, message: dict) -> None:
+        word = body["connectionState"]
+        if word is None:
+            return  # noted as invalid; whether it's there, its states say
+        if word == "ONLINE":
+            v.log.restarted()
+        self._online(v, word == "ONLINE", "Online" if word == "ONLINE" else f"Offline ({word})")
 
     def _on_state(self, v: Vehicle, msg: dict) -> None:
         live, monitor = v.view.live, v.view.monitor
         v.state = msg
-        # Some vehicles send no connection topic; a state message says they're there.
-        if live.online is False and v.view.monitor.topics["connection"].last is None:
-            live.online = True
+        # Some vehicles send no connection topic, and some never announce themselves again after a reconnect.
+        # A state says they're there; not one that was already on its way when they went.
+        if live.online is not True and (v.offline_at is None or time.monotonic() - v.offline_at >= BACK_AFTER):
+            if v.offline_at is not None:
+                monitor.activity.add("connection", "Online: its states are arriving again", "vda")
+            live.online, v.offline_at = True, None
         monitor.mapped("state", msg)
-        position = msg.get("agvPosition")
-        if position:
-            live.pose = {"x": position["x"], "y": position["y"], "theta": position["theta"], "map_id": position["mapId"]}
-        velocity = msg.get("velocity")
-        if velocity:
-            live.velocity = {"linear": velocity.get("vx", 0.0), "angular": velocity.get("omega", 0.0)}
-        live.driving, live.paused = msg.get("driving"), bool(msg.get("paused"))
+        self._on_position(v, msg)
+        live.driving, live.paused = msg["driving"], msg["paused"]
         if live.driving is not None:
             saw_motion(live, live.driving)
-        live.last_node = msg.get("lastNodeId") or None
-        live.route = [n["nodeId"] for n in msg.get("nodeStates", ())]
-        order = msg.get("orderId") or None
+        live.last_node = msg["lastNodeId"] or None
+        live.route = [n["nodeId"] for n in msg["nodeStates"]]
+        order = msg["orderId"] or None
         live.route_total = max(live.route_total, len(live.route)) if order == live.task_id else len(live.route)
-        live.mode = msg.get("operatingMode")
-        loads = [x["loadWeight"] for x in msg.get("loads", ()) if isinstance(x.get("loadWeight"), (int, float))]
-        live.load = sum(loads) if loads else None
+        live.mode = msg["operatingMode"]
+        live.load = sum(msg["loads"]) if msg["loads"] else None
         errors = []
-        for e in msg.get("errors", ()):
-            if e.get("errorType") in NOT_A_FAULT:
+        for e in msg["errors"]:
+            if e["errorType"] in NOT_A_FAULT:
                 continue
             action = already(e, live.paused)
             if action is None:
                 errors.append(e)
             elif action not in v.already_noted:
-                v.already_noted.add(action)
+                v.already_noted.append(action)
                 v.view.monitor.activity.add("state", "Already paused: a second Pause changed nothing" if live.paused
                                             else "Not paused: a second Resume changed nothing", "vda")
-        live.errors = [{"type": e.get("errorType"), "level": e.get("errorLevel"),
-                        "description": e.get("errorDescription", "")} for e in errors]
-        faults = {e.get("errorType", "error"): (2 if e.get("errorLevel") == "FATAL" else 1,
-                                                e.get("errorDescription") or e.get("errorLevel", "")) for e in errors}
-        safety = msg.get("safetyState", {})
-        # The schemas' own field names, 2.x then 3.0: shown even though 3.0 is unsupported.
-        live.vehicle_stop = safety.get("eStop", safety.get("activeEmergencyStop", "NONE")) != "NONE"
-        if live.vehicle_stop:
-            faults["Vehicle safety stop"] = (2, "active")
-        monitor.faults(faults)
-        running = bool(msg.get("nodeStates") or msg.get("edgeStates"))
+        v.unshown.update({(e["errorType"], e["errorLevel"]): e for e in errors[:intake.MAX_ERRORS]} if len(v.unshown) < intake.MAX_ERRORS else {})
+        live.vehicle_stop = msg["vehicleStop"]
+        self._errors(v, errors)
+        running = bool(msg["nodeStates"] or msg["edgeStates"])
         live.task_id = order
-        if any(e.get("errorLevel") == "FATAL" for e in errors) and order:
+        if any(e["errorLevel"] == "FATAL" for e in errors) and order:
             live.task_state = "failed"
         elif running:
             live.task_state = "paused" if live.paused else "active"
         else:
             live.task_state = "done" if order and order != v.cancelled else "idle"
-        self._warnings(v)
 
-    def _on_visualization(self, v: Vehicle, msg: dict) -> None:
-        position = msg.get("agvPosition")
-        if position:
-            v.view.live.pose = {"x": position["x"], "y": position["y"], "theta": position["theta"],
-                                "map_id": position["mapId"]}
+    def _errors(self, v: Vehicle, errors: list[dict]) -> None:
+        """The robot's errors, with any that came and went since the panel last looked: at ten states a second
+        a fault can be gone again before a panel, or the flight recorder, ever saw it."""
+        live = v.view.live
+        v.errors = errors
+        now = {(e["errorType"], e["errorLevel"]) for e in errors}
+        errors = errors + [e for key, e in v.unshown.items() if key not in now]
+        errors.sort(key=lambda e: e["errorLevel"] != "FATAL")  # the ones that matter first, whatever is cut off
+        more = len(errors) - intake.MAX_ERRORS
+        shown = errors[:intake.MAX_ERRORS]
+        live.errors = [{"type": e["errorType"], "level": e["errorLevel"], "description": e["errorDescription"]} for e in shown]
+        faults: dict[str, tuple[int, str]] = {}
+        for e in shown[:FAULTS]:
+            fault = (2 if e["errorLevel"] == "FATAL" else 1, e["errorDescription"] or e["errorLevel"])
+            if e["errorType"] not in faults or fault[0] > faults[e["errorType"]][0]:  # two alike: the worse one counts
+                faults[e["errorType"]] = fault
+        if more > 0:
+            live.errors.append({"type": "more", "level": "WARNING", "description": f"{more} more errors, not listed here"})
+        if len(errors) > FAULTS:
+            faults["This robot"] = (1, f"{len(errors) - FAULTS} more errors")
+        if live.vehicle_stop:
+            faults["Vehicle safety stop"] = (2, "active")
+        v.view.monitor.faults(faults)
+
+    def refresh(self) -> None:
+        """What each robot's messages have been like, for the panel; and warnings that have passed go."""
+        for v in self.vehicles.values():
+            v.view.live.intake = v.log.describe()
+            self._warnings(v)
+
+    def shown(self) -> None:
+        """The panel has just had an update: errors that are gone needn't be shown any longer."""
+        for v in self.vehicles.values():
+            gone = v.unshown.keys() - {(e["errorType"], e["errorLevel"]) for e in v.errors}
+            v.unshown.clear()
+            if gone:
+                self._errors(v, v.errors)
+
+    def _on_position(self, v: Vehicle, msg: dict) -> None:
+        live = v.view.live
+        p = msg["agvPosition"]
+        if p is not None:
+            theta = p["theta"] if p["theta"] is not None else (live.pose or {}).get("theta", 0.0)
+            live.pose = {"x": p["x"], "y": p["y"], "theta": theta, "map_id": p["mapId"]}
+            v.not_localised = not p["positionInitialized"]
+        speed = msg["velocity"]
+        if speed:
+            live.velocity = {"linear": speed.get("vx", 0.0), "angular": speed.get("omega", 0.0)}
 
     # ---- outgoing --------------------------------------------------------
 
@@ -375,7 +569,7 @@ class VdaClient:
         if not controlled(v.view):  # listen: never published, whatever asked
             if self.on_refused:
                 self.on_refused(v.view, topic)
-            raise VdaError(LISTEN_ONLY)
+            raise VdaError(refusal(v.view))
         if self.mqtt is None:
             raise VdaError("not connected to the MQTT broker")
         if v.view.live.unsupported and (topic != "instantActions" or not {

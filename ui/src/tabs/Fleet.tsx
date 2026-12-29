@@ -4,7 +4,7 @@ import { Spinner } from "../control/Header";
 import { ModeBadge, MODE_WORD, modeOf, OtherMap, RUN_BY_CONFLICT_NOTE, RUN_BY_NOT_SET, runByShown } from "../control/Mode";
 import { TaskLine } from "../control/RobotCard";
 import { FleetFilter, NoneShown, useFiltered } from "../control/FleetFilter";
-import { PROTOCOL, type RobotView, verbOf } from "../view";
+import { protocolOf, type RobotView, verbOf } from "../view";
 
 /** Paused, and by whom when Styri knows: a robot in Listen was paused by the system that controls it. */
 const Paused = ({ v, sm }: { v: RobotView; sm?: boolean }) => <span className={`chip-paused ${sm ? "chip-paused--sm" : ""}`} title={v.pausedText?.long} data-testid="paused">❚❚ Paused</span>;
@@ -43,7 +43,7 @@ function BigTile({ v, one, ctx }: { v: RobotView; one: boolean; ctx: PanelContex
         <div className="bt__meta">
           <ModeBadge r={r} size="grid" />
           <span className="bt__runby" data-testid="big-run-by">Run by <b>{runByShown(r)}</b></span>
-          <span className="bt__model">· {maker ? `${maker} · ` : ""}<span className="badge-protocol badge-protocol--plain" data-protocol={r.protocol}>{PROTOCOL[r.protocol]}</span></span>
+          <span className="bt__model">· {maker ? `${maker} · ` : ""}<span className="badge-protocol badge-protocol--plain" data-protocol={r.protocol}>{protocolOf(r)}</span></span>
         </div>
         <div className={`ftile__task ${v.dim ? "is-dim" : ""}`}>
           <span className="bt__t1">{v.t1}</span>
@@ -89,7 +89,7 @@ function GridTile({ v, ctx }: { v: RobotView; ctx: PanelContext }) {
         </span>
       </div>
       <div className="ftile__tags">
-        <span className="badge-protocol badge-protocol--grid" data-protocol={r.protocol}>{PROTOCOL[r.protocol]}</span>
+        <span className="badge-protocol badge-protocol--grid" data-protocol={r.protocol}>{protocolOf(r)}</span>
         <ModeBadge r={r} size="grid" />
         <span className="badge-runby">Run by {runByShown(r)}</span>
       </div>
@@ -156,7 +156,7 @@ function ListRows({ ctx, robots }: { ctx: PanelContext; robots: RobotView[] }) {
             {v.t2 && <span className="mono xsmall text-2 nowrap">{v.t2}</span>}
             <OtherMap r={v.r} />
           </span>
-          <span className="xsmall text-2 nowrap" data-protocol={v.r.protocol}><span className="mono">{PROTOCOL[v.r.protocol]}</span> · <span data-testid="mode-badge" data-mode={modeOf(v.r)}>{MODE_WORD[modeOf(v.r)]}</span></span>
+          <span className="xsmall text-2 nowrap" data-protocol={v.r.protocol}><span className="mono">{protocolOf(v.r)}</span> · <span data-testid="mode-badge" data-mode={modeOf(v.r)}>{MODE_WORD[modeOf(v.r)]}</span></span>
           <RunByCell ctx={ctx} r={v.r} />
         </button>
       ))}
