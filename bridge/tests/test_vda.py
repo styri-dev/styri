@@ -27,7 +27,7 @@ class Log:
 
 
 def header(n=0):
-    return {"headerId": n, "timestamp": "2026-11-04T10:00:00.000Z", "version": "2.0.0", "manufacturer": "acme",
+    return {"headerId": n, "timestamp": orders.timestamp(), "version": "2.0.0", "manufacturer": "acme",
             "serialNumber": "SN1"}
 
 
@@ -136,8 +136,13 @@ def test_invalid_messages_are_flagged_not_fatal():
     feed(c, "state", {"nonsense": True})
     c.on_message("uagv/v2/acme/SN1/state", b"\xff not json")
     feed(c, "state", {**state(), "driving": "yes"})
-    assert view.live.warnings == ["Invalid state messages from this robot"]
+    [said] = view.live.warnings
+    assert said.startswith("Invalid state messages from this robot: ")
+    assert c.vehicle(view).log.dropped == 1 and c.vehicle(view).log.flawed == 2
     feed(c, "state", state())
+    assert view.live.warnings == [said], "good and bad by turns: the line stays, it doesn't blink"
+    c.vehicle(view).flawed_at["state"] -= 60
+    c.refresh()
     assert view.live.warnings == []
 
 
@@ -414,7 +419,7 @@ def test_check_lines_for_a_good_and_a_silent_vehicle():
     feed(c, "state", state())
     feed(c, "factsheet", {"protocolFeatures": {"agvActions": []}})
     ok = {what: passed for passed, what, _ in vehicle_lines(v, 5)}
-    assert ok == {"Connection": True, "State": True, "Schema": False, "Factsheet": True}  # that factsheet is invalid
+    assert ok == {"Connection": True, "State": True, "Schema": False, "Factsheet": True, "Version": True, "": None}  # that factsheet is invalid
 
 
 def test_check_warns_about_a_robot_with_no_speed_feedback():
@@ -463,7 +468,9 @@ def test_progress_counts_the_nodes_an_order_started_with():
 def test_the_panel_hears_about_the_broker_and_who_else_is_on_it():
     c, _ = client()
     c.on_message("uagv/v2/moro/M8/state", b"{}")
-    assert c.status() == {"connected": False, "url": "mqtt://127.0.0.1:1883", "unconfigured": ["moro/M8"],
+    assert c.status() == {"connected": False, "url": "mqtt://127.0.0.1:1883", "unconfigured": ["moro/M8"], "problem": None, "interface": "uagv",
+                          "found": [{"interface": "uagv", "manufacturer": "moro", "serial": "M8", "version": "2",
+                                     "version_from": "topic", "online": None}],
                           "other_interfaces": {}}
 
 
@@ -589,7 +596,7 @@ def test_vehicles_under_another_interface_are_reported_not_silent(interface, top
 
 
 @pytest.mark.parametrize("topic,payload", [
-    ("fleet/uagv/v2/acme/SN1/state", connection()),  # only connection is watched elsewhere
+    ("fleet/uagv/v2/acme/SN1/state", connection()),  # not a state
     ("fleet/uagv/x2/acme/SN1/connection", connection()),  # no major version level
     ("fleet/uagv/v2/acme/SN1/connection", b""),  # a cleared retained message
     ("fleet/uagv/v2/acme/SN1/connection", b"not json"),

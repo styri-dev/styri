@@ -80,6 +80,8 @@ def unknown_types(monitors: list[Monitor]) -> dict[str, int]:
     return counts
 
 
+WRONG_SHOWN = 12  # problems listed per vehicle
+
 Line = tuple[bool | None, str, str]  # passed (None: a warning, not a failure), what, detail
 
 
@@ -103,13 +105,27 @@ def vehicle_lines(v, seconds: float) -> list[Line]:
     lines: list[Line] = [(connection.last is not None and v.view.live.online is True, "Connection",
                           "ONLINE" if v.view.live.online else
                           "no ONLINE message seen. Check the vehicle's broker address and login.")]
+    if v.mistaken:
+        lines.append((False, "Name", f"on the broker as {v.mistaken}, but styri.yaml says {'/'.join(v.key)}. Names must match exactly."))
+    if v.view.live.version:
+        lines.append((not v.view.live.unsupported, "Version", f"VDA 5050 {v.view.live.version}" + (
+            ", which Styri doesn't support" if v.view.live.unsupported else ": shown in full, only Operator stop is sent" if v.view.live.read_only else "")))
     if state.last is None:
         lines.append((False, "State", f"nothing in {seconds:g} s."))
     else:
         rate = state.rate(now)
         lines.append((True, "State", f"{rate:.1f} messages a second" if rate else "seen once"))
-    invalid = sorted(v.invalid_seen)
-    lines.append((not invalid, "Schema", "valid" if not invalid else f"invalid {', '.join(invalid)} messages: see the log."))
+    log, wrong = v.log, v.log.lines()
+    total = sum(log.received.values())
+    lines.append((not wrong, "Schema", "valid" if not wrong else
+                  f"{log.dropped} of {total} messages dropped, {log.flawed} more used in part:"))
+    lines += [(None, "", line) for line in wrong[:WRONG_SHOWN]]
+    if len(wrong) > WRONG_SHOWN:
+        lines.append((None, "", f"and {len(wrong) - WRONG_SHOWN} more"))
+    if log.late:
+        lines.append((None, "Order", f"{log.late} messages came late, after newer ones: not used."))
+    if log.clock_words():
+        lines.append((None, "Clock", f"{log.clock_words()}."))
     lines.append((v.view.live.factsheet is not None, "Factsheet", "present" if v.view.live.factsheet is not None
                   else "none retained on the broker. Styri asks for it once control is on."))
     return lines
@@ -133,8 +149,10 @@ def check_vda(robots: list[mapping.RobotMap], settings: mapping.Settings, graph,
     reached = client.seen_broker
     where = f"{args['hostname']}:{args['port']}"
     out("\nMQTT broker")
-    failed = show([(reached, "Broker", f"{where} reachable" if reached else
-                    f"{where} not reachable. The bundled broker runs with the panel: start Styri first.")], out)
+    why = client.trouble.line() if client.trouble else f"{where} not reachable."
+    if client.trouble is None or not client.trouble.certain:
+        why += " The bundled broker runs with the panel: start Styri first." if not settings.broker.url else ""
+    failed = show([(reached and client.trouble is None, "Broker", f"{where} reachable" if client.trouble is None and reached else why)], out)
     total, maps = 1, set()
     for v in client.vehicles.values():
         link = v.view.map.link
@@ -144,8 +162,9 @@ def check_vda(robots: list[mapping.RobotMap], settings: mapping.Settings, graph,
         total += len(lines)
         if v.view.live.pose:
             maps.add(v.view.live.pose["map_id"])
-    for manufacturer, serial in sorted(client.unconfigured):
-        out(f"Seen on broker, not configured: {manufacturer}/{serial}")
+    for (interface, manufacturer, serial), seen in sorted(client.found.items()):
+        if interface == settings.interface:
+            out(f"Seen on broker, not configured: {manufacturer}/{serial} (VDA 5050 {seen['version']})")
     other = [(None, "Interface name", f"{', '.join(sorted(who))} publish under '{interface}', but vda.interface is "
               f"'{settings.interface}', so Styri ignores them. Set vda.interface to match.")
              for interface, who in sorted(client.other_interfaces.items())]
@@ -259,6 +278,8 @@ def run(path: str | None, seconds: float = 5.0, out: Out = print) -> int:
             monitor.started -= MISSING_GRACE  # discovery is over: unseen now means missing
             rows = monitor.evaluate()["mappings"]
             failed += report(robot, rows, out)
+            if monitor.ros_problem:
+                out(f"        {monitor.ros_problem}")
             total += len(rows)
         unknown = unknown_types(monitors)
         if unknown:

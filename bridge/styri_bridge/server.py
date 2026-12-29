@@ -303,6 +303,8 @@ class BridgeServer:
     def fleet(self) -> dict:
         """Every shown robot's model, from the latest snapshots."""
         self._log_stops()
+        if self.vda is not None:
+            self.vda.refresh()
         for hook in self.on_fleet:
             hook()
         settings = self.cfg.mapping.settings
@@ -316,6 +318,8 @@ class BridgeServer:
                 hook(message)
             except Exception:  # an extension's trouble mustn't stop the panel
                 logger.exception("on_fleet_built hook")
+        if self.vda is not None:
+            self.vda.shown()
         return message
 
     def _stop_all_progress(self) -> dict | None:

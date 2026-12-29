@@ -22,13 +22,15 @@ from rosidl_runtime_py.convert import message_to_yaml
 from rosidl_runtime_py.utilities import get_message
 
 from .config import Config
-from .monitor import Monitor
+from .monitor import INFRA_TOPICS, MISSING_GRACE, Monitor
+from .ros_domains import DOMAINS_ON_NETWORK, problem
 
 logger = logging.getLogger("styri_bridge")
 
 NODE_NAME = "styri_bridge"
 DISCOVERY_PERIOD = 2.0  # seconds
 MAX_TOPICS = 300  # a safety cap for very large graphs
+DOMAINS_IN_USE: set[int] = set()  # the domains Styri itself is on: hearing ROS 2 there says nothing
 
 
 def _hidden(name: str) -> bool:
@@ -72,6 +74,7 @@ class StyriBridgeNode(Node):
         self._latched = QoSProfile(reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                                    history=HistoryPolicy.KEEP_LAST, depth=1)
         self._subs = {}
+        self._sub_qos: dict[str, QoSProfile] = {}  # what each mapped topic's subscription asks for
         self._classes = {}
         # Only mapped topics are decoded; everything else is just counted.
         self._mapped = monitor.mapped_topics()
@@ -81,6 +84,8 @@ class StyriBridgeNode(Node):
         self.create_timer(DISCOVERY_PERIOD, self._discover)
         domain = monitor.robot.domain_id if monitor.robot.domain_id is not None \
             else os.environ.get("ROS_DOMAIN_ID", "0")
+        self.domain = int(domain) if str(domain).strip().isdigit() else 0
+        DOMAINS_IN_USE.add(self.domain)
         logger.info("ROS 2 node online (ROS_DOMAIN_ID=%s, RMW=%s)", domain,
                     os.environ.get("RMW_IMPLEMENTATION", "default"))
 
@@ -99,8 +104,45 @@ class StyriBridgeNode(Node):
                 logger.info("Topic %s has type %s, which is not installed here", name, types[name])
                 continue
             self._classes[name] = cls
-            self._subs[name] = self.create_subscription(
-                cls, name, lambda raw, n=name, t=types[name]: self._on_raw(n, t, raw), self._qos_for(name), raw=True)
+            self._subscribe(name, types[name], self._qos_for(name))
+        self._follow_publishers()
+        self._look_elsewhere()
+
+    def _subscribe(self, name: str, type_name: str, qos: QoSProfile) -> None:
+        self._sub_qos[name] = qos
+        self._subs[name] = self.create_subscription(
+            self._classes[name], name, lambda raw, n=name, t=type_name: self._on_raw(n, t, raw), qos, raw=True)
+
+    def _follow_publishers(self) -> None:
+        """Who publishes each mapped topic now, and whether Styri's subscription still matches them: a robot that
+        restarts with other QoS settings would go silent here without a word."""
+        for name in self._mapped & set(self._subs):
+            pubs = self.get_publishers_info_by_topic(name)
+            self.monitor.publishers[name] = len(pubs)
+            if not pubs:
+                continue
+            want = self._qos_for(name)
+            if want is self._sub_qos[name] or (want is self._latched and self.monitor.topics[name].count):
+                continue  # the plain subscription matches every publisher; latched is only for the first value
+            self.destroy_subscription(self._subs[name])
+            self._subscribe(name, self.monitor.topics[name].type, want)
+            if want is self._qos:
+                text = f"{name} is published with other QoS settings than before: Styri's subscription follows them"
+                logger.info(text)
+                self.monitor.activity.add("state", text, name)
+
+    def _look_elsewhere(self) -> None:
+        """Nothing at all on this domain: is there ROS 2 on another one?"""
+        m = self.monitor
+        empty = not any(name not in INFRA_TOPICS for name in m.topics)
+        DOMAINS_ON_NETWORK.listen(self, empty)
+        if not empty:
+            m.ros_problem = None
+        elif m.clock() - m.started > MISSING_GRACE:
+            others = [d for d in DOMAINS_ON_NETWORK.heard() if d not in DOMAINS_IN_USE]
+            was, m.ros_problem = m.ros_problem, problem(self.domain, others)
+            if others and m.ros_problem != was:
+                m.activity.add("warning", m.ros_problem, "styri-bridge")
 
     def _qos_for(self, name: str) -> QoSProfile:
         if name in self._mapped:
@@ -143,6 +185,7 @@ class RosRuntime:
 
     def shutdown(self) -> None:
         self._executor.shutdown()
+        DOMAINS_ON_NETWORK.listen(self.node, False)
         self.node.destroy_node()
         rclpy.try_shutdown(context=self.context)
         self._thread.join(timeout=2)

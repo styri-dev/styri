@@ -1,6 +1,7 @@
 import type { PanelContext } from "../App";
 import type { MappingRow, MappingStatus } from "../bridge";
 import { shown } from "../format";
+import { SeenBox } from "./Empty";
 
 const STATUS: Record<MappingStatus, { word: string; cls: string }> = {
   ok: { word: "OK", cls: "pill--ok" },
@@ -88,6 +89,15 @@ export function Configuration({ ctx }: { ctx: PanelContext }) {
           machine on the robot's network.
         </p>
       </section>
+      {(state.broker?.found?.length ?? 0) > 0 && (
+        <section className="cfg" data-testid="broker-found">
+          <div className="cfg__head">
+            <span className="microlabel">MQTT BROKER</span>
+            <span className="text-3 small">{state.broker!.found!.length} on it that styri.yaml doesn't list</span>
+          </div>
+          <SeenBox broker={state.broker!} />
+        </section>
+      )}
     </div>
   );
 }

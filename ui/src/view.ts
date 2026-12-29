@@ -30,6 +30,8 @@ export function pausedBy(r: RobotModel): { short: string; long: string } {
 }
 
 export const PROTOCOL = { ros2: "ROS 2", vda5050: "VDA 5050" } as const;
+/** A robot's protocol, with the version it says it speaks: "VDA 5050 2.1". */
+export const protocolOf = (r: RobotModel) => `${PROTOCOL[r.protocol]}${r.protocol_version && !r.unsupported ? ` ${r.protocol_version}` : ""}`;
 
 export const HARDWARE_STOP: Partial<Record<StopStatus, string>> = {
   no_reply: "No reply from robot — use the robot's own stop button",
