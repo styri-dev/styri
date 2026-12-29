@@ -1,11 +1,13 @@
 # Changelog
 
-## Unreleased
+## 3.2.1
 
-What Styri takes from real robots and brokers. What a command does is unchanged.
+What Styri takes from real robots and brokers. What a command does is unchanged, except on a VDA 5050 1.1
+vehicle, which now takes none.
 
 - **VDA 5050 1.1 vehicles show**, beside 2.0 and 2.1 on the same broker, each with its version. They are
-  Listen only in this version, and the panel says so: see [COMPATIBILITY.md](docs/COMPATIBILITY.md#vda-5050-versions).
+  Listen only in this version, and the panel says so. 3.2.0 offered Operator stop for one in Control, in the 2.x
+  format, which a 1.1 vehicle may ignore: see [COMPATIBILITY.md](docs/COMPATIBILITY.md#vda-5050-versions).
 - **A flawed message no longer hides the good parts.** Each field is read by itself: wrong ones are left out and
   counted, and the robot's More details and `styri check` say what was wrong. Fixed: one badly broken message
   could freeze every robot on the panel, and a battery of 140% or -5% was shown as sent.
