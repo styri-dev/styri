@@ -1,0 +1,47 @@
+# The real load test: 20 VDA 5050 robots at realistic rates for two hours (e2e/intake/test_06_load.py). Memory, CPU,
+# threads and open files must stay flat. ci.yml runs the same test for two minutes on every push and pull request.
+#   at once    when this file reaches main, or changes there: one run, by itself
+#   weekly     Sunday night
+#   by hand    Actions → intake soak → Run workflow, with a length
+name: intake soak
+
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/intake-soak.yml]
+  schedule:
+    - cron: "17 2 * * 0"
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: How long, in seconds
+        default: "7200"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  soak:
+    if: github.repository == 'styri-dev/styri'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 200
+    env:
+      LOAD_SECONDS: ${{ inputs.seconds || '7200' }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t styri-core:ci .
+      - name: 20 robots
+        run: STYRI_IMAGE=styri-core:ci LOAD_OUT=out WORKERS=0 e2e/intake/run.sh -s test_06_load.py
+      - name: The numbers
+        if: always()
+        run: |
+          { echo '```json'; cat out/load.json || true; echo; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        continue-on-error: true # a full artifact store must not fail a passing run
+        uses: actions/upload-artifact@v7
+        with:
+          name: intake-soak
+          path: out/load.*
+          retention-days: 14
+          if-no-files-found: ignore
