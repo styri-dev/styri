@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+What Styri takes from real robots and brokers. What a command does is unchanged.
+
+- **VDA 5050 1.1 vehicles show**, beside 2.0 and 2.1 on the same broker, each with its version. They can be
+  watched, not commanded: see [COMPATIBILITY.md](docs/COMPATIBILITY.md#vda-5050-versions).
+- **A flawed message no longer hides the good parts.** Each field is read by itself: wrong ones are left out and
+  counted, and the robot's More details and `styri check` say what was wrong. Fixed: one badly broken message
+  could freeze every robot on the panel, and a battery of 140% or -5% was shown as sent.
+- **Late and repeated messages don't move a robot back**, and a robot's clock that's minutes off is reported, not
+  trusted.
+- **After the broker drops, robots come back with their next message**, whether or not they announce themselves.
+- **Broker trouble in plain words:** no answer, wrong login, a login that may not read, TLS on one side only.
+  `vda.broker.tls_ca` takes a site's private CA.
+- **Configuration lists the vehicles on the broker that `styri.yaml` doesn't**, also under other interface names.
+- **ROS 2:** Styri says when the robot is on another domain, and reads a topic whose QoS changed or didn't match.
+- **A position over 5 km from the graph** is listed with its distance and no longer shrinks the map.
+- **`styri broker`**, a fallback broker for a site visit that can copy from a partner's broker one way, and
+  **`styri diagnostics`**, one file for an issue with no secrets in it: [SESSION-KIT.md](docs/SESSION-KIT.md).
+
 ## 3.2.0
 
 3.2.0-rc.2, released as is: only the version changed. Everything below, from 3.2.0-rc.2 and 3.2.0-rc.1, is in 3.2.0.

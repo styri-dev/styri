@@ -36,6 +36,11 @@ The robot page's banner and the Configuration page (in the menu) say which mappi
   applies. The Configuration page and `styri check` list every problem with the
   key it's in.
 
+## Nothing at all from a ROS 2 robot
+
+Styri listens for other ROS domains on the network. If it hears one, the robot's page says so, with the
+`domain_id` to set. Hearing none proves nothing: a network that blocks multicast hides the robot the same way.
+
 ## Topics appear but never get data
 
 - **DDS vendor.** Styri runs Fast DDS by default and also ships Cyclone DDS. Both
@@ -126,8 +131,16 @@ that isn't in `styri.yaml`.
   is on localhost only.
 - **"Seen on broker, not configured".** Its manufacturer and serial number don't
   match an entry. Copy them from that line, exactly.
-- **Invalid messages.** Styri checks every message against the official schemas,
-  warns on that robot and carries on. The log says which field is wrong.
+- **Invalid messages.** Styri checks messages against the official schemas, warns on
+  that robot and carries on. It reads a flawed message field by field: a wrong field is left
+  out, the good ones still show, and a message it can't read at all is dropped. The robot's
+  **More details** and `styri check` count both and say what was wrong.
+- **"… km away".** The position is over 5 km from the graph, so it's in other coordinates.
+  The robot is listed but not drawn. Check the vehicle's map, or set `map_offset`.
+- **The clock.** A robot whose clock is minutes off still shows live: Styri goes by when a
+  message arrives. More details gives the difference.
+- **Broker trouble.** The banner says which it is: no answer, a wrong login, a login that may
+  not read these topics, or TLS on one side only. For a private CA, set `vda.broker.tls_ca`.
 - **No factsheet.** Styri asks for one when control is on. In view-only it shows
   only a retained one.
 - **Order refused.** The first node of an order is where the vehicle is, so
@@ -140,6 +153,16 @@ that isn't in `styri.yaml`.
 - **"Held, cancel pending".** After an Operator stop, some vehicles keep the
   cancel open until they're unpaused. The vehicle is stopped. Press Resume to
   clear it, once it's safe for the vehicle to move.
+
+## Sending us the details
+
+One file with versions, logs and message samples, without passwords or the license:
+
+```bash
+docker exec styri /ros_entrypoint.sh styri diagnostics > styri-diagnostics.tar.gz
+```
+
+What's in it, and a fallback broker for a site visit: [SESSION-KIT.md](SESSION-KIT.md).
 
 ## The map editor
 

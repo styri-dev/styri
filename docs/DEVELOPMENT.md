@@ -76,6 +76,13 @@ docker run --rm --network host -v "$PWD/ci:/ci:ro" --entrypoint python3 styri-co
 `ci/egress-guard.sh` needs Linux and root (on macOS, run it inside the Colima
 VM with `colima ssh`); see the script for usage.
 
+What real robots send, right and wrong, against a real broker and a real bridge
+([e2e/intake](../e2e/intake/README.md)):
+
+```bash
+docker build -t styri-core:dev . && e2e/intake/run.sh
+```
+
 ### What CI runs
 
 Every push and pull request runs the unit tests and the e2e suite on x86 and
@@ -91,6 +98,9 @@ robot on a different DDS vendor from Styri. Each e2e run also checks that:
 - **Nothing leaves the LAN.** A firewall rule on Styri's user refuses anything
   but loopback, private ranges and multicast, DNS included, and the job fails
   if a single packet is refused.
+
+- **Styri takes what robots send.** The intake scenarios, with two minutes of 20 robots; the
+  two-hour soak runs weekly and by hand. On Listen, the wire is watched: Styri publishes nothing.
 
 Pushes to `main` and tags publish the multi-arch image and then run the exact
 quickstart command on clean x86 and Arm runners, requiring live data within

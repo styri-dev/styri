@@ -241,6 +241,7 @@ vda:
   broker:
     bind: 192.168.1.20               # LAN address for the bundled broker
     # url: mqtt://broker.local:1883  # or a site's own broker; then the bundled one doesn't start
+    # tls_ca: /certs/site-ca.crt     # with an mqtts:// url: the site's private CA, if it has one
   interface: uagv                    # the topics' first level(s); a cloud broker may need more, e.g. fleet/uagv
 
 robots:
