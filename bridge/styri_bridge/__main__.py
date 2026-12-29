@@ -8,8 +8,9 @@ import logging
 import os
 import signal
 import sys
+from pathlib import Path
 
-from . import extensions, system
+from . import extensions, support, system
 from .audit import AuditLog
 from .config import Config
 from .server import BridgeServer
@@ -20,6 +21,8 @@ logger = logging.getLogger("styri_bridge")
 async def _main(fake: bool, config_file: str | None = None) -> None:
     cfg = Config.from_env(config_file)
     audit = AuditLog(cfg.audit_db)
+    if cfg.audit_db != ":memory:":
+        support.log_to_file(Path(cfg.audit_db).parent)
     server = BridgeServer(cfg, audit)
     loaded = extensions.load(server)
     server.build_robots()
@@ -89,11 +92,17 @@ def main(argv: list[str] | None = None) -> None:
     if argv[:1] == ["check"]:
         from . import check
         sys.exit(check.main(argv[1:]))
+    if argv[:1] == ["diagnostics"]:
+        sys.exit(support.main(argv[1:]))
+    if argv[:1] == ["broker"]:
+        from . import fallback
+        sys.exit(fallback.main(argv[1:]))
     if argv[:1] == ["users"]:
         from .control import users_cli
         sys.exit(users_cli.main(argv[1:]))
     parser = argparse.ArgumentParser(prog="styri", epilog="styri check [styri.yaml]: test a mapping file "
-                                     "against the live robot. styri users: manage accounts")
+                                     "against the live robot. styri diagnostics: one file to attach to an issue. "
+                                     "styri broker: an MQTT broker for a site visit. styri users: manage accounts")
     parser.add_argument("--fake", action="store_true", help="simulate a robot instead of using ROS 2")
     parser.add_argument("--config", help="mapping file (default: STYRI_CONFIG or /etc/styri/styri.yaml)")
     args = parser.parse_args(argv)
