@@ -63,6 +63,14 @@ def test_one_blank_left_is_said_by_itself(tmp_path):
         1 + next(i for i, x in enumerate(f.read_text().splitlines()) if "serial:" in x))
 
 
+@pytest.mark.parametrize("name", ["My Site", "/uagv", "site/hall-2/uagv", "V2"])
+def test_an_odd_interface_name_that_works_is_fine(tmp_path, name):
+    f = tmp_path / "styri.yaml"
+    f.write_text(fill("site-vda5050.yaml", VALUES["site-vda5050.yaml"]).replace("interface: uagv", f"interface: {name}"))
+    loaded = mapping.load(str(f), {})
+    assert not loaded.error and loaded.settings.interface == name
+
+
 @pytest.mark.parametrize("change,says", [
     (("interface: uagv", "interface: uagv/#"), "vda.interface: uagv/#: the start of the robots' topics, up to the version and without it, like uagv"),
     (("interface: uagv", "interface: uagv/v2"), "vda.interface: uagv/v2: the start of the robots' topics, up to the version and without it, like uagv"),

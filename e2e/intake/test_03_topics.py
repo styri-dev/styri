@@ -5,7 +5,7 @@ import pytest
 from rig import Broker, Styri, Vehicle, robot, site
 
 
-@pytest.mark.parametrize("interface", ["uagv", "vda5050", "site/hall-2/uagv", "My Site"])
+@pytest.mark.parametrize("interface", ["uagv", "vda5050", "site/hall-2/uagv", "My Site", "/uagv"])
 def test_the_configured_interface_name(make, interface):
     broker = make(Broker())
     styri = make(Styri(site(broker.port, robot("a", "S1"), interface=interface)))

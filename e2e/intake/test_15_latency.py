@@ -100,6 +100,8 @@ def test_round_trip(make, tmp_path, lag):
     print("\nLATENCY " + json.dumps({"lag_each_way_ms": lag, "robots": ROBOTS, "commanded": len(mine), **out}))
     if os.environ.get("LOAD_OUT"):
         (Path(os.environ["LOAD_OUT"]) / f"latency-{lag}.json").write_text(json.dumps(out, indent=1))
-    # Not targets, only what would mean something is broken: one trip through a slow broker, plus a moment.
-    assert out["stop: reaches the robot"]["worst_ms"] < lag + 500, out
-    assert out["stop: on the panel"]["worst_ms"] < 2 * lag + 2500, out
+    # Not targets, only what would mean something is broken. The usual is one trip. The worst may be a round trip more:
+    # TCP sends only so much on a link that has just slowed down until the other side has confirmed it.
+    assert out["stop: reaches the robot"]["median_ms"] < lag + 100, out
+    assert out["stop: reaches the robot"]["worst_ms"] < 3 * lag + 500, out
+    assert out["stop: on the panel"]["worst_ms"] < 4 * lag + 2500, out

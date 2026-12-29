@@ -789,7 +789,7 @@ def _settings(data: dict, env: dict, problems: list[str]) -> Settings:
     control = _Reader(data.get("control"), "control", problems, {"enabled", "session_hours", "stop_requires_login"})
     vda = _Reader(data.get("vda"), "vda", problems, {"broker", "interface"})
     interface = vda.str("interface") or ""
-    if re.search(r"[+#\s]|^/|/$|/v\d+$", interface):
+    if re.search(r"[+#]|/$|/v\d+$", interface):  # only what can't work: spaces and a leading / are odd, but robots use them
         problems.append(f"vda.interface: {interface}: the start of the robots' topics, up to the version and without it, like uagv")
     b = _Reader(vda.data.get("broker"), "vda.broker", problems, {"bundled", "url", "bind", "port", "tls_cert", "tls_key", "tls_ca", "username", "password_env",
                                                                     "client_id"})
