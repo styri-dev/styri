@@ -58,7 +58,7 @@ the site's machine (`uname -m`: `x86_64` is amd64, `aarch64` is arm64), then:
 
 ```bash
 sha256sum -c --ignore-missing SHA256SUMS.txt
-docker load < styri-pro-v3.2.0-linux-amd64.tar.gz   # on Arm: the arm64 file
+docker load < styri-pro-v3.2.0-linux-amd64.tar.gz
 ```
 
 and run it as above. Air-gapped Kubernetes: the same releases have signed Zarf

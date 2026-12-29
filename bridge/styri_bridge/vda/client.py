@@ -16,6 +16,7 @@ import math
 import os
 import re
 import secrets
+import socket
 import ssl
 import time
 from collections import Counter, deque
@@ -71,6 +72,9 @@ REFUSED_PAUSE = 0.1
 MAX_HANG_UPS = 100     # after this many, no more asking robot by robot
 SILENT_AFTER = 45.0  # seconds a robot may say it's ONLINE and send no state before that's worth a word
 ORDERS = ("order", "instantActions")  # what a master sends: read back, for robots in Control, to notice a second one
+# Each message leaves at once. Otherwise TCP holds a small one back until the one before it is acknowledged: with a slow
+# broker, an Operator stop could wait a whole round trip behind a message nobody is in a hurry for.
+AT_ONCE = [(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)]
 MASTER_HOLD = 60.0  # seconds a warning about another sender stays after its last message
 MASTER_AGAIN = 600.0  # s: while it goes on, the log says so again this often
 ASKING = {"stateRequest", "factsheetRequest", "logReport"}  # actions that only ask a robot something
@@ -199,7 +203,7 @@ class VdaClient:
             self._subscribed_at = None
             scan = None
             try:
-                async with aiomqtt.Client(identifier=self.client_id, keepalive=KEEPALIVE, **self._client_args()) as client:
+                async with aiomqtt.Client(identifier=self.client_id, keepalive=KEEPALIVE, socket_options=AT_ONCE, **self._client_args()) as client:
                     self.mqtt, self.connected, failures, said = client, True, 0, None
                     self.seen_broker, self.trouble = True, None
                     if not self._announced:
