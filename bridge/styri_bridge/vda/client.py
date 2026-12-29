@@ -142,6 +142,9 @@ class VdaClient:
         self._closes: set[str] = set()  # topics a broker hangs up over, instead of saying no: not asked for again
         self._asking: str | None = None  # the subscription being made
         self._refused: str | None = None  # the last one turned down, until another is allowed
+        self._scanning = False  # states are asked for twice over: under Styri's interface name and under any
+        self._pairs = False  # and this broker sends one copy for each, as MQTT lets it (EMQX does, Mosquitto doesn't)
+        self._copies: dict[str, tuple[bytes, int]] = {}  # state topic -> its latest message, and how many came of it
         self._announced = False  # said that it's connected, since it last wasn't
         self._doubts: Counter = Counter()  # topic -> times the connection went while it was asked for
         self.mqtt: aiomqtt.Client | None = None
@@ -206,6 +209,8 @@ class VdaClient:
                 async with aiomqtt.Client(identifier=self.client_id, keepalive=KEEPALIVE, socket_options=AT_ONCE, **self._client_args()) as client:
                     self.mqtt, self.connected, failures, said = client, True, 0, None
                     self.seen_broker, self.trouble = True, None
+                    self._scanning = False
+                    self._copies.clear()
                     if not self._announced:
                         self.activity.add("connection", "Connected to the MQTT broker", "vda")
                         self._announced = True
@@ -327,9 +332,12 @@ class VdaClient:
                 self._subscribed_at = time.monotonic()
                 for t in topics:
                     await client.subscribe(t)
+                self._scanning = True
                 await asyncio.sleep(SCAN)
                 for t in topics:
                     await client.unsubscribe(t)
+                self._scanning = False
+                self._copies.clear()
             except aiomqtt.MqttError:  # the connection went: run() deals with it
                 return
             await asyncio.sleep(SCAN_EVERY)
@@ -351,6 +359,18 @@ class VdaClient:
 
     # ---- incoming ---------------------------------------------------------
 
+    def _second_copy(self, topic: str, payload: bytes) -> bool:
+        """The broker's other copy of the message just read, while states are asked for twice over. Whether it sends
+        pairs is learned from the messages before, so a robot that really repeats itself is still counted."""
+        last, n = self._copies.get(topic, (None, 0))
+        if payload != last:
+            if n:
+                self._pairs = n % 2 == 0
+            self._copies[topic] = (payload, 1)
+            return False
+        self._copies[topic] = (payload, n + 1)
+        return self._pairs and n % 2 == 1
+
     def on_message(self, topic: str, payload: bytes, retained: bool = False) -> None:
         # interface name (one or more levels) / major version / manufacturer / serial number / topic
         prefix = self.settings.interface + "/"
@@ -370,6 +390,8 @@ class VdaClient:
             if key in self.unconfigured or len(self.unconfigured) < MAX_FOUND:
                 self.unconfigured[key] = time.monotonic()
             self._seen(self.settings.interface, *key, major, kind, payload)
+            return
+        if self._scanning and kind == "state" and not retained and self._second_copy(topic, payload):
             return
         log = vehicle.log
         log.received[kind] += 1
