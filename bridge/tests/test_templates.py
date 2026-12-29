@@ -18,7 +18,7 @@ def fill(name, values):
     left = iter(values)
     lines = []
     for line in (PRESETS / name).read_text().splitlines(True):
-        lines.append(line if line.lstrip().startswith("#") else mapping.BLANK.sub(lambda m: next(left, m[0]), line))
+        lines.append(line if line.lstrip().startswith("#") else mapping.BLANK.sub(lambda m: m[0].replace(f"<{m[1]}>", next(left, m[0])), line))
     assert next(left, None) is None, "a value with nowhere to go"
     return "".join(lines)
 
@@ -63,6 +63,14 @@ def test_one_blank_left_is_said_by_itself(tmp_path):
         1 + next(i for i, x in enumerate(f.read_text().splitlines()) if "serial:" in x))
 
 
+@pytest.mark.parametrize("text", ["<b>FM</b><img src=x>", "<Acme>", "Hall <the big one> 2", "a < b > c", "<AMR 1>"])
+def test_a_sites_own_text_is_never_a_blank(tmp_path, text):
+    f = tmp_path / "styri.yaml"
+    f.write_text(fill("site-vda5050.yaml", VALUES["site-vda5050.yaml"]).replace("run_by: ", f"run_by: '{text}'  # ", 1))
+    loaded = mapping.load(str(f), {})
+    assert not loaded.error and loaded.robots[0].link.run_by == text
+
+
 @pytest.mark.parametrize("name", ["My Site", "/uagv", "site/hall-2/uagv", "V2"])
 def test_an_odd_interface_name_that_works_is_fine(tmp_path, name):
     f = tmp_path / "styri.yaml"
@@ -72,9 +80,7 @@ def test_an_odd_interface_name_that_works_is_fine(tmp_path, name):
 
 
 @pytest.mark.parametrize("change,says", [
-    (("interface: uagv", "interface: uagv/#"), "vda.interface: uagv/#: the start of the robots' topics, up to the version and without it, like uagv"),
-    (("interface: uagv", "interface: uagv/v2"), "vda.interface: uagv/v2: the start of the robots' topics, up to the version and without it, like uagv"),
-    (("SN-0007", "acme/SN-0007"), "robots[0].serial: acme/SN-0007: one part of the robot's topics, so without /, + or #"), (("192.168.1.50", "the tablet"), "site.screens: the tablet: an address like 192.168.1.50"),
+    (("192.168.1.50", "the tablet"), "site.screens: the tablet: an address like 192.168.1.50"),
     (("mqtt://192.168.1.20:1883", "192.168.1.20"), "vda.broker.url: like mqtt://broker.local:1883"),
 ])
 def test_a_wrong_value_is_said_plainly(tmp_path, change, says):
@@ -82,6 +88,18 @@ def test_a_wrong_value_is_said_plainly(tmp_path, change, says):
     f.write_text(fill("site-vda5050.yaml", VALUES["site-vda5050.yaml"]).replace(*change))
     error = mapping.load(str(f), {}).error
     assert error == says, error
+
+
+@pytest.mark.parametrize("change,says", [
+    (("interface: uagv", "interface: uagv/#"), "vda.interface: uagv/#: no robot will show with this. It's the start of"),
+    (("interface: uagv", "interface: uagv/v2"), "vda.interface: uagv/v2: no robot will show with this. It's the start of"),
+    (("SN-0007", "acme/SN-0007"), "robots[0].serial: acme/SN-0007: no robot will show with this. It's one part of"),
+])
+def test_a_name_no_robot_has_is_said_and_the_rest_still_works(tmp_path, change, says):
+    f = tmp_path / "styri.yaml"
+    f.write_text(fill("site-vda5050.yaml", VALUES["site-vda5050.yaml"]).replace(*change))
+    loaded = mapping.load(str(f), {})
+    assert not loaded.error and [n[:len(says)] for n in loaded.notes] == [says], (loaded.error, loaded.notes)
 
 
 def test_angle_brackets_that_arent_blanks():

@@ -564,8 +564,6 @@ def _link(data: dict, where: str, problems: list[str], namespace: str) -> Link:
     for k in ("manufacturer", "serial"):
         if not r.has(k):
             problems.append(f"{where}{k}: required for protocol: vda5050")
-        elif re.search(r"[+#/]", str(data.get(k))):
-            problems.append(f"{where}{k}: {data.get(k)}: one part of the robot's topics, so without /, + or #")
     actions = data.get("instant_actions", INSTANT_ACTIONS)
     if not isinstance(actions, (list, tuple)) or not all(isinstance(a, str) for a in actions):
         problems.append(f"{where}instant_actions: expected a list of action names")
@@ -745,10 +743,21 @@ def from_dict(data: Any, env: dict | None = None) -> tuple[list[RobotMap], list[
                                 f"robots[{i}]: same manufacturer and serial as an earlier robot")
     else:
         robots = [_robot(data, {}, "", problems, env)]
-    _settings(data, env, problems)
+    settings = _settings(data, env, problems)
     if problems:
         raise ConfigError(problems)
-    return robots, notes
+    return robots, notes + _never_heard(robots, settings)
+
+
+def _never_heard(robots: list[RobotMap], settings: Settings) -> list[str]:
+    """Names no robot can publish under. Notes, not a refusal: the file's other robots work."""
+    vda = [(i, r.link) for i, r in enumerate(robots) if r.link.protocol == "vda5050"]
+    notes = [f"robots[{i}].{k}: {v}: no robot will show with this. It's one part of the robot's topics, so without /, + or #"
+             for i, link in vda for k, v in (("manufacturer", link.manufacturer), ("serial", link.serial)) if re.search(r"[+#/]", v)]
+    if vda and re.search(r"[+#]|/$|/v\d+$", settings.interface):
+        notes.append(f"vda.interface: {settings.interface}: no robot will show with this. "
+                     "It's the start of the robots' topics, up to the version and without it, like uagv")
+    return notes
 
 
 def _shifts(v: Any, problems: list[str]) -> tuple[str, ...]:
@@ -788,9 +797,6 @@ def _settings(data: dict, env: dict, problems: list[str]) -> Settings:
     site = _Reader(data.get("site"), "site", problems, {"name", "map", "graph", "max_off_graph", "shifts", "screens"})
     control = _Reader(data.get("control"), "control", problems, {"enabled", "session_hours", "stop_requires_login"})
     vda = _Reader(data.get("vda"), "vda", problems, {"broker", "interface"})
-    interface = vda.str("interface") or ""
-    if re.search(r"[+#]|/$|/v\d+$", interface):  # only what can't work: spaces and a leading / are odd, but robots use them
-        problems.append(f"vda.interface: {interface}: the start of the robots' topics, up to the version and without it, like uagv")
     b = _Reader(vda.data.get("broker"), "vda.broker", problems, {"bundled", "url", "bind", "port", "tls_cert", "tls_key", "tls_ca", "username", "password_env",
                                                                     "client_id"})
     url = b.str("url")
@@ -858,7 +864,9 @@ def _read(path: str) -> Any:
     return data
 
 
-BLANK = re.compile(r"<[a-z][^<>]*>", re.I)
+# As the templates write one: the whole value, or a url's host, three words or more. A site's own text may well have
+# a < in it, and a file that worked yesterday has to work today.
+BLANK = re.compile(r"(?:mqtts?://)?<([a-z]+ [^\s<>]+ [^<>]+)>(?::\d+)?")
 
 
 def blanks(path: str) -> list[str]:
@@ -873,9 +881,9 @@ def blanks(path: str) -> list[str]:
             for i, v in enumerate(node.value):
                 walk(v, f"{where}[{i}]")
         else:
-            m = BLANK.search(str(node.value))
+            m = BLANK.fullmatch(str(node.value))
             if m:
-                out.append(f"{where} (line {node.start_mark.line + 1}): still to fill in: {m[0][1:-1]}")
+                out.append(f"{where} (line {node.start_mark.line + 1}): still to fill in: {m[1]}")
     walk(yaml.compose(Path(path).read_text(encoding="utf-8")), "")
     return out
 

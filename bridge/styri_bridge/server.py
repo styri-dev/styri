@@ -201,6 +201,8 @@ class BridgeServer:
                                   "configuration")
             else:
                 logger.info("Topic mapping from %s", self.cfg.mapping.source)
+                for note in self.cfg.mapping.notes:
+                    logger.warning("Configuration: %s", note)
             tasks = [asyncio.create_task(self._snapshots_loop())] + [asyncio.create_task(f()) for f in self.background]
             try:
                 await stop
