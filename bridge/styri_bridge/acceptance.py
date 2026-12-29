@@ -98,7 +98,7 @@ def outside(proc: Path) -> list[str]:
             continue
         for line in lines:
             f = line.split()
-            if len(f) < 4 or f[3] not in ("01", "02"):  # established, or asking
+            if len(f) < 4 or f[3] != "01":  # established
                 continue
             raw = bytes.fromhex(f[2].split(":")[0])
             address = ipaddress.ip_address(b"".join(raw[i:i + 4][::-1] for i in range(0, len(raw), 4)))
@@ -111,12 +111,12 @@ def outside(proc: Path) -> list[str]:
 def offline(fleet: dict | None, said_so: bool, proc: Path = Path("/proc")) -> Result:
     if fleet is None:
         return False, "the running Styri didn't answer"
-    away = outside(proc)
-    if away:
-        return False, f"connections open to {_names(away)}. If they aren't Styri's, close them and run this again"
     gateways = _routes(proc)
     if not gateways:
         return True, "this machine has no way out, and Styri runs"
+    away = outside(proc)
+    if away:
+        return False, f"the internet isn't cut off: this machine has connections open to {_names(away)}"
     if said_so:
         return True, "you say the internet was cut off (--internet-cut); Styri runs, with no connection to a public address"
     return False, (f"not shown yet: this machine has a gateway ({_names(gateways)}), which may lead to the internet. Cut that off, and run this "

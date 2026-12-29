@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from rig import Broker, Faults, Styri, Tap, Vehicle, robot, site
+from rig import Broker, Faults, Styri, Tap, Vehicle, also, robot, site
 
 pytestmark = pytest.mark.xdist_group("network")  # one at a time: they share the kernel's queue
 ROBOTS = ("a", "b", "c")
@@ -60,6 +60,7 @@ def test_a_poor_link_never_makes_a_robot_look_gone(make, side, how):
             time.sleep(3)
     assert watch.verdicts() == {"OK"}, watch.verdicts()
     assert not styri.said("lost the mqtt broker") and not styri.said("offline"), [e["msg"] for e in styri.events]
+    also("nothing_happened", styri)
 
 
 @pytest.mark.slow
@@ -78,6 +79,7 @@ def test_styris_link_out(make, seconds):
     for n in ROBOTS:
         assert styri.wait(n, lambda r: r["verdict"] == "OK", 25)["verdict"] == "OK", styri.robot(n)["reason"]
     assert styri.fleet["broker"]["connected"]
+    also("styri_was_cut_off", styri, robots=ROBOTS, seconds=seconds)
 
 
 @pytest.mark.slow
@@ -96,6 +98,7 @@ def test_the_robots_link_out(make, seconds):
     faults.up()
     for n in ROBOTS:
         assert styri.wait(n, lambda r: r["verdict"] == "OK", 60)["verdict"] == "OK", styri.robot(n)["reason"]
+    also("the_robots_were_cut_off", styri, robots=ROBOTS, seconds=seconds)
 
 
 @pytest.mark.xdist_group("network")

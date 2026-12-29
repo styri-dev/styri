@@ -10,6 +10,9 @@ after you buy, raises that.
 
 ## Install
 
+On a clean machine, follow [INSTALL.md](INSTALL.md) first: Docker 20.10.12 or later, the firewall, and a `styri.yaml` to
+fill in. Then come back here for the license.
+
 1. **List your robots** in `styri.yaml` ([MAPPING.md](MAPPING.md)), told
    apart by namespace and/or ROS domain:
 
@@ -41,6 +44,8 @@ after you buy, raises that.
    - Open the panel on port 8080: the **Fleet** tab lists your robots.
    - `styri check` tests every robot's mapping against the live network:
      `docker exec styri /ros_entrypoint.sh styri check`.
+   - `styri check --acceptance` goes through the site's checklist:
+     `docker exec styri /ros_entrypoint.sh styri check --acceptance`.
    - `styri-license verify` reads the license back:
      `docker exec styri styri-license verify /etc/styri/license.json`.
 
@@ -53,7 +58,7 @@ the site's machine (`uname -m`: `x86_64` is amd64, `aarch64` is arm64), then:
 
 ```bash
 sha256sum -c --ignore-missing SHA256SUMS.txt
-docker load < styri-pro-v3.2.0-linux-amd64.tar.gz
+docker load < styri-pro-v3.2.0-linux-amd64.tar.gz   # on Arm: the arm64 file
 ```
 
 and run it as above. Air-gapped Kubernetes: the same releases have signed Zarf

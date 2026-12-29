@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import collections
 import datetime as dt
+import importlib.util
 import json
 import os
 import queue
@@ -309,7 +310,7 @@ class Vehicle:
 
     def header(self, topic: str) -> dict:
         self.headers[topic] += 1
-        return {"headerId": self.headers[topic], "timestamp": stamp(self.clock), "version": self.version,
+        return {"headerId": self.headers[topic], "timestamp": stamp(self.clock() if callable(self.clock) else self.clock), "version": self.version,
                 "manufacturer": self.manufacturer, "serialNumber": self.serial}
 
     def state(self, **over) -> dict:
@@ -364,6 +365,54 @@ class Vehicle:
         self.quiet()
         self.mqtt.disconnect()
         self.mqtt.loop_stop()
+
+
+class Obedient(Vehicle):
+    """A vehicle that does as it's told, whoever tells it: it takes orders, pauses, resumes and cancels, and says so in a
+    state at once, as VDA 5050 asks. `heard` keeps when each message reached it. It has no wheels, so it stops at once:
+    what's measured with it is the message's way there and back, not a braking distance."""
+
+    def __init__(self, *args, node_seconds: float = 0.0, **more):
+        self.order, self.left, self.halted, self.heard = None, [], False, []
+        self.done_orders: list[str] = []
+        self._lock = threading.Lock()
+        super().__init__(*args, listen=True, **more)
+        self.mqtt.on_message = self._told
+        self.node_seconds, self._node_at = node_seconds, 0.0
+
+    def now(self) -> dict:
+        return {"orderId": self.order["orderId"] if self.order else "", "driving": bool(self.left) and not self.halted, "paused": self.halted,
+                "nodeStates": [{"nodeId": n["nodeId"], "sequenceId": n["sequenceId"], "released": True} for n in self.left]}
+
+    def _told(self, _client, _user, m) -> None:
+        at, topic, body = time.monotonic(), m.topic.rsplit("/", 1)[-1], json.loads(m.payload)
+        self.got.append((topic, body))
+        with self._lock:
+            if topic == "order":
+                self.order, self.left, self._node_at = body, body["nodes"][1:], at
+                self.heard.append((at, "order", body["orderId"]))
+            for a in body.get("actions", []):
+                kind = a["actionType"]
+                self.heard.append((at, kind, a["actionId"]))
+                if kind == "startPause":
+                    self.halted = True
+                elif kind == "stopPause":
+                    self.halted = False
+                elif kind == "cancelOrder":
+                    self.left = []
+            self.say(**self.now())
+
+    def drive(self, seconds: float = 0.5) -> "Obedient":
+        """Report this often, and pass a node every `node_seconds` (0: never arrive)."""
+        def tick(_n):
+            with self._lock:
+                if self.node_seconds and self.left and not self.halted and time.monotonic() - self._node_at > self.node_seconds:
+                    self.left, self._node_at = self.left[1:], time.monotonic()
+                    if not self.left:
+                        self.done_orders.append(self.order["orderId"])
+                self.say(**self.now())
+        self.every(seconds, tick)
+        return self
 
 
 # ---- Styri ---------------------------------------------------------------------
@@ -434,7 +483,7 @@ class Styri:
         def ok():
             try:
                 return check(self.robot(name))
-            except (KeyError, TypeError):
+            except (KeyError, TypeError, AttributeError):
                 return False
         until(ok, timeout)
         return self.robot(name)
@@ -479,6 +528,19 @@ class Styri:
             except subprocess.TimeoutExpired:
                 self.proc.kill()
         shutil.rmtree(self.dir, ignore_errors=True)
+
+
+def also(what: str, styri: Styri, **facts) -> bool:
+    """What an edition with more in it checks at this point: the function `what` in the file EXTRA_CHECKS names.
+    False when there's no such file: Styri Core has nothing more to check."""
+    path = os.environ.get("EXTRA_CHECKS")
+    if not path:
+        return False
+    spec = importlib.util.spec_from_file_location("extra_checks", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    getattr(module, what)(styri, **facts)
+    return True
 
 
 def site(port: int, *robots: dict, interface: str = "uagv", control: bool = False, broker: dict | None = None, **top) -> dict:

@@ -22,6 +22,19 @@ permissions:
   contents: read
 
 jobs:
+  brokers:  # ci.yml has Mosquitto on every push; these are big images, so once a week
+    if: github.repository == 'styri-dev/styri' && github.event_name != 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix: {broker: [emqx, hivemq, rabbitmq, vernemq]}
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t styri-core:ci .
+      - name: Every intake scenario on ${{ matrix.broker }}
+        run: STYRI_IMAGE=styri-core:ci BROKER=${{ matrix.broker }} e2e/intake/run.sh --deselect test_06_load.py
+
   soak:
     if: github.repository == 'styri-dev/styri'
     runs-on: ubuntu-24.04

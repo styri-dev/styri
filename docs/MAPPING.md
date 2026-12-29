@@ -21,8 +21,8 @@ or put it anywhere and point `STYRI_CONFIG` at it. Without a file, the
 ([Configuration](DEVELOPMENT.md#configuration)). Styri reads the file once,
 at start: restart it after a change.
 
-Five presets ship in the image, under `/opt/styri/presets/` (and in
-[`presets/`](../presets/) here), ready to use as they are or to copy:
+Seven presets ship in the image, under `/opt/styri/presets/` (and in
+[`presets/`](../presets/) here), ready to use as they are or to copy (the two `site-` ones are to fill in first: [INSTALL.md](INSTALL.md)):
 
 | Preset | For |
 |---|---|
@@ -30,6 +30,8 @@ Five presets ship in the image, under `/opt/styri/presets/` (and in
 | `nav2.yaml` | Any robot running Nav2: navigation status (the latest NavigateToPose goal), battery, speed |
 | `turtlebot4.yaml` | TurtleBot 4, real or in the Nav2 / Gazebo simulation, including docked or not |
 | `styri-sim.yaml` | The simulated robot in this repo: every kind of mapping |
+| `site-vda5050.yaml` | A site with VDA 5050 robots and its own broker: fill in each `<...>`, nothing else |
+| `site-ros2.yaml` | A site with ROS 2 robots: fill in each `<...>`, nothing else |
 | `mixed-fleet.yaml` | A ROS 2 robot and a VDA 5050 vehicle on one map: copy it and change the names |
 
 ```bash
@@ -230,6 +232,7 @@ site:
   map: /etc/styri/site/map.yaml      # optional background
   graph: /etc/styri/site/graph.json  # node graph for VDA 5050 orders
   max_off_graph: 2                   # metres from a node, off every edge, before an order is refused
+  screens: ["192.168.1.50"]          # optional: screens that must show the panel, for styri check --acceptance
   shifts: ["06:00", "14:00", "22:00"]  # optional: when shifts start, for Styri Pilot's shift report
 
 control:
@@ -336,7 +339,8 @@ section or VDA 5050 robots. It listens on localhost without a login, for Styri
 itself. With `bind`, it also listens on that LAN address, where each vehicle logs
 in with its `username` and may use only its own topics. `tls_cert` and `tls_key`
 (mounted files) add TLS. It never bridges to another broker. `url` uses a site's
-broker instead, with `username` and `password_env` if it needs a login.
+broker instead, with `username` and `password_env` if it needs a login. That login needs to read `<interface>/#`. If
+it may not read some topics, the panel says which, for which robots and what's missing without them, and shows the rest.
 Styri connects with its own client ID, made at each start (`styri-` and 16 random hex digits), so
 two Styris on one broker, such as a V2 panel beside a 3.0 one, never take over each other's
 session. A broker that only allows listed client IDs gets a fixed one with `client_id` (1 to 23
@@ -349,6 +353,11 @@ any interface name one to three levels deep. A vehicle publishing under another 
 named in the log, in Activity and by `styri check`, instead of simply never showing up.
 If the broker closes the connection over that wider subscription, Styri drops it and
 listens under `interface` only.
+
+**Tested brokers.** Mosquitto, EMQX 5.8, HiveMQ CE 2025.5, RabbitMQ 4.1 with its MQTT plugin and VerneMQ 2.2. Mosquitto
+leaves out topics a login may not read without saying so: a robot that says it's online and sends no state gets a warning
+that names the login. RabbitMQ doesn't deliver retained messages to Styri's subscription, so a robot shows with its next
+state, not at once.
 
 **The node graph** is a JSON file:
 

@@ -757,3 +757,11 @@ def test_a_site_can_set_the_client_id_its_broker_allows():
     assert VdaClient([view], s, Log()).client_id == "styri-line2"
     mapping._settings({"vda": {"broker": {"url": "mqtt://b:1883", "client_id": "has spaces and is far too long"}}}, {}, problems)
     assert problems == ["vda.broker.client_id: 1 to 23 letters, digits, - or _ (what every MQTT broker accepts)"]
+
+
+def test_no_factsheet_from_a_robot_in_listen_needs_no_fixing():
+    from styri_bridge.check import vehicle_lines
+    for mode, passed in (("listen", None), ("control", False)):
+        c, view = client(mode=mode)
+        [(ok, _, words)] = [x for x in vehicle_lines(c.vehicle(view), 5) if x[1] == "Factsheet"]
+        assert ok is passed and ("Nothing to fix" in words) is (passed is None)

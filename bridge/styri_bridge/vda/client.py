@@ -72,6 +72,8 @@ MAX_HANG_UPS = 100     # after this many, no more asking robot by robot
 SILENT_AFTER = 45.0  # seconds a robot may say it's ONLINE and send no state before that's worth a word
 ORDERS = ("order", "instantActions")  # what a master sends: read back, for robots in Control, to notice a second one
 MASTER_HOLD = 60.0  # seconds a warning about another sender stays after its last message
+MASTER_AGAIN = 600.0  # s: while it goes on, the log says so again this often
+ASKING = {"stateRequest", "factsheetRequest", "logReport"}  # actions that only ask a robot something
 MAJOR = re.compile(r"[vV]?\d+(\.\d+)*")  # the standard says "v2"; some vehicles say "2", "V2" or "v2.1"
 
 
@@ -104,6 +106,7 @@ class Vehicle:
     theirs: str | None = None   # an order it already had from another system when Styri took it over: not news
     other_at: float | None = None  # when something from another sender was last seen, while in Control
     other_what: str = ""
+    other_said: float = 0.0       # when the log last said so
     mistaken: str | None = None  # it's on the broker under a name that differs only in case or spacing
 
     @property
@@ -493,16 +496,18 @@ class VdaClient:
             [a.get("actionId") for a in actions if isinstance(a, dict)] if isinstance(actions, list) else []
         if any(i in v.sent_ids for i in ids):
             return
+        if kind != "order" and isinstance(actions, list) and actions and all(isinstance(a, dict) and a.get("actionType") in ASKING for a in actions):
+            return  # it only asks the robot something
         what = f"order {str(ids[0])[:60]}" if kind == "order" and ids[0] else "an order" if kind == "order" else \
             ", ".join(str(a.get("actionType"))[:40] for a in actions[:3] if isinstance(a, dict)) if isinstance(actions, list) and actions else "an action"
         self._other_master(v, what)
 
     def _other_master(self, v: Vehicle, what: str) -> None:
         now, was = time.monotonic(), v.other_at
-        v.other_at = now
-        if was is not None and now - was < MASTER_HOLD and what == v.other_what:
-            return
-        v.other_what = what
+        v.other_at, v.other_what = now, what
+        if was is not None and now - was < MASTER_HOLD and now - v.other_said < MASTER_AGAIN:
+            return  # still the same story: the robot page names its latest, the log needn't have each
+        v.other_said = now
         logger.warning("%s is in Control, but another system sent it %s", v.view.name, what)
         v.view.monitor.activity.add("warning", f"Another system sent this robot {what}, while it's in Control in Styri", "vda")
 
@@ -596,6 +601,8 @@ class VdaClient:
 
     def _on_state(self, v: Vehicle, msg: dict) -> None:
         live, monitor = v.view.live, v.view.monitor
+        if v.state is None:
+            v.theirs = msg["orderId"] or None  # what it was already doing when Styri started: perhaps Styri's own order from before
         v.state, v.online_at = msg, None
         # Some vehicles send no connection topic, and some never announce themselves again after a reconnect.
         # A state says they're there; not one that was already on its way when they went.

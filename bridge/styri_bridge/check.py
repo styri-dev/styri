@@ -128,8 +128,10 @@ def vehicle_lines(v, seconds: float) -> list[Line]:
         lines.append((None, "Order", f"{log.late} messages came late, after newer ones: not used."))
     if log.clock_words():
         lines.append((None, "Clock", f"{log.clock_words()}."))
-    lines.append((v.view.live.factsheet is not None, "Factsheet", "present" if v.view.live.factsheet is not None
-                  else "none retained on the broker. Styri asks for it once control is on."))
+    fact, listening = v.view.live.factsheet is not None, v.view.control_mode != "control"
+    lines.append((True if fact else None if listening else False, "Factsheet", "present" if fact else "none retained on the broker. "
+                  + ("Nothing to fix: Styri only listens to this robot, and asks for it once it's in Control." if listening
+                     else "Styri asks for it once control is on.")))
     return lines
 
 

@@ -64,7 +64,8 @@ def test_no_internet_is_judged_without_trying_it(tmp_path):
     assert not ok and "192.168.0.1" in said and "--internet-cut" in said
     assert a.offline({}, True, proc(tmp_path, "192.168.0.1"))[0]
     ok, said = a.offline({}, True, proc(tmp_path, "192.168.0.1", "8.8.8.8"))
-    assert not ok and "8.8.8.8" in said
+    assert not ok and "isn't cut off" in said and "8.8.8.8" in said
+    assert a.offline({}, False, proc(tmp_path, None, "8.8.8.8"))[0], "left over from before it was cut off"
     assert a.offline({}, True, proc(tmp_path, "192.168.0.1", "192.168.0.20"))[0]
 
 

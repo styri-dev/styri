@@ -6,7 +6,7 @@ import time
 import pytest
 
 from adapters import chosen
-from rig import Styri, until
+from rig import Styri, also, until
 
 pytestmark = pytest.mark.xdist_group("ros2")
 
@@ -89,6 +89,28 @@ def test_work_and_a_fault_show_as_they_happen(make, kind):
     assert styri.wait("r1", lambda r: r["verdict"] == "OK", 10)["verdict"] == "OK"
     lines = [e["msg"] for e in styri.events if "r1" in e["msg"]]
     assert any("FAULT" in x for x in lines), lines
+
+
+# ---- incidents: what an edition that keeps them makes of the same robots (EXTRA_CHECKS); Styri Core keeps none
+
+@pytest.mark.parametrize("story", ["a_fault", "gone_silent", "a_quiet_day"])
+def test_incidents(make, kind, story):
+    styri, (bot, other) = plant(make, kind, "r1", "r2")
+    bot.work()
+    other.work()
+    styri.wait("r1", lambda r: r["driving"])
+    time.sleep(4)
+    if story == "a_fault":
+        bot.fault("left motor overcurrent")
+        styri.wait("r1", lambda r: r["verdict"] == "FAULT", 10)
+    elif story == "gone_silent":
+        bot.silent()
+        styri.wait("r1", lambda r: r["verdict"] != "OK", kind.quiet_after)
+    else:
+        bot.fine()
+        time.sleep(4)
+    if not also(story, styri, robot="r1", text="left motor overcurrent"):
+        pytest.skip("Styri Core keeps no incidents")
 
 
 # ---- Listen safety
