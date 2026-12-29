@@ -315,7 +315,14 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="styri check", description=__doc__.split("\n\n")[0])
     parser.add_argument("file", nargs="?", help="mapping file (default: STYRI_CONFIG or /etc/styri/styri.yaml)")
     parser.add_argument("--seconds", type=float, default=5.0, help="how long to listen (default 5)")
+    parser.add_argument("--acceptance", action="store_true", help="the site acceptance checklist instead, against the running Styri")
+    parser.add_argument("--screens", default="", metavar="ADDRESS,…", help="with --acceptance: screens that must have opened the panel, "
+                        "beside those under site.screens")
+    parser.add_argument("--internet-cut", action="store_true", help="with --acceptance: you have cut this network off from the internet")
     args = parser.parse_args(argv)
+    if args.acceptance:
+        from . import acceptance
+        return acceptance.run(args.file, extra_screens=tuple(filter(None, (s.strip() for s in args.screens.split(",")))), internet_cut=args.internet_cut)
     return run(args.file, args.seconds)
 
 

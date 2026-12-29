@@ -9,6 +9,7 @@ hearing nothing proves nothing. Linux only, like the bridge.
 from __future__ import annotations
 
 import logging
+import os
 import selectors
 import socket
 import struct
@@ -20,6 +21,7 @@ logger = logging.getLogger("styri_bridge")
 GROUP = "239.255.0.1"
 DOMAINS = range(233)  # 0 to 232: what fits in a port number
 FRESH = 100.0  # seconds: some announce themselves only every 30 s
+SURE = 40.0    # seconds of hearing nothing, not even Styri itself, before that means multicast is blocked
 
 
 def port(domain: int) -> int:
@@ -34,6 +36,12 @@ class Domains:
         self._heard: dict[int, float] = {}
         self._wanted: set[object] = set()
         self._thread: threading.Thread | None = None
+        self._since: dict[int, float] = {}  # domain -> listening to it since
+
+    def deaf(self, domain: int) -> bool:
+        """Listening to Styri's own domain for a while, and not even Styri's own announcements came by."""
+        since = self._since.get(domain)
+        return since is not None and time.monotonic() - since > SURE and domain not in self.heard()
 
     def listen(self, who: object, wanted: bool) -> None:
         with self._lock:
@@ -52,6 +60,7 @@ class Domains:
                 sock = self._open(domain)
                 if sock is not None:
                     ready.register(sock, selectors.EVENT_READ, domain)
+                    self._since[domain] = time.monotonic()
             if not ready.get_map():
                 logger.info("Can't listen for other ROS domains here")
             while True:
@@ -68,6 +77,7 @@ class Domains:
                             self._heard[key.data] = time.monotonic()
                     except OSError:
                         pass
+            self._since.clear()
             for key in list(ready.get_map().values()):
                 key.fileobj.close()
 
@@ -100,12 +110,33 @@ class Domains:
 DOMAINS_ON_NETWORK = Domains()  # one for all of Styri's nodes
 
 
-def problem(domain: int, others: list[int]) -> str:
-    """Why no robot shows on this domain, in words."""
-    if not others:
-        return (f"No ROS 2 robot found on domain {domain}, and no other ROS 2 traffic heard. Check that the robot is on this network, "
-                "and that the network passes multicast.")
-    names = " and ".join(filter(None, [", ".join(map(str, others[:-1])), str(others[-1])]))
-    fix = f"If that's the robot, set domain_id: {others[0]} for it in styri.yaml, or ROS_DOMAIN_ID={others[0]}, and restart Styri." \
-        if len(others) == 1 else "If one of them is the robot's, set domain_id for it in styri.yaml, and restart Styri."
-    return f"Nothing on domain {domain}, but there is ROS 2 on domain {names}. {fix}"
+def server(env=os.environ) -> str | None:
+    """The Fast DDS discovery server Styri is told to use, as written: "10.0.0.5:11811"."""
+    return (env.get("ROS_DISCOVERY_SERVER") or "").strip(" ;") or None
+
+
+def see_everything(env=os.environ) -> None:
+    """Before ROS starts: with a discovery server, a plain client is told only about topics it already uses, and Styri
+    finds topics by looking. A super client is told about all of them."""
+    if server(env):
+        env.setdefault("ROS_SUPER_CLIENT", "TRUE")
+
+
+def problem(domain: int, others: list[int], via: str | None = None, hears_itself: bool = True) -> str:
+    """Why no robot shows on this domain, in words. `via`: the discovery server Styri uses. `hears_itself`: Styri's own
+    announcements come back to it, as they do on any machine that lets multicast through."""
+    if via:
+        return (f"Styri asks the ROS 2 discovery server at {via.replace(';', ' and ')} (ROS_DISCOVERY_SERVER), and it knows of no robot on domain {domain}. "
+                "Check that the server is running, that this machine can reach it (UDP), and that the robot is set to the same server and domain.")
+    if others:
+        names = " and ".join(filter(None, [", ".join(map(str, others[:-1])), str(others[-1])]))
+        fix = f"If that's the robot, set domain_id: {others[0]} for it in styri.yaml, or ROS_DOMAIN_ID={others[0]}, and restart Styri." \
+            if len(others) == 1 else "If one of them is the robot's, set domain_id for it in styri.yaml, and restart Styri."
+        return f"Nothing on domain {domain}, but there is ROS 2 on domain {names}. {fix}"
+    if not hears_itself:
+        return (f"No ROS 2 robot found on domain {domain}, and multicast is blocked on this machine: Styri doesn't even hear itself. "
+                "ROS 2 finds robots by multicast. Allow UDP to 239.255.0.1 in this machine's firewall, or set ROS_STATIC_PEERS to the "
+                "robot's address, and restart Styri.")
+    return (f"No ROS 2 robot found on domain {domain}, and no other ROS 2 traffic heard. Check that the robot is on this network. If it is, "
+            "the network may block multicast, as many Wi-Fi networks do: set ROS_STATIC_PEERS to the robot's address. If the robots use a "
+            "discovery server, set ROS_DISCOVERY_SERVER to its address and port. Then restart Styri.")

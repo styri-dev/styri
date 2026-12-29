@@ -644,7 +644,7 @@ def test_a_broker_that_drops_the_wide_subscription_gets_the_narrow_one(monkeypat
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(c.run())
     assert "+/+/+/+/connection" in connections[0]
-    assert connections[1] == [f"fleet/uagv/+/+/+/{t}" for t in ("state", "visualization", "factsheet", "connection")]
+    assert connections[1][:4] == [f"fleet/uagv/+/+/+/{t}" for t in ("state", "visualization", "factsheet", "connection")]
     assert not c.watch_others
 
 

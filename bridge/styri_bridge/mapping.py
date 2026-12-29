@@ -50,6 +50,7 @@ from __future__ import annotations
 
 import difflib
 import math
+import ipaddress
 import os
 import re
 from dataclasses import dataclass, field, replace
@@ -234,6 +235,7 @@ class Settings:
     graph: str | None = None   # node graph, JSON
     max_off_graph: float = 2.0  # metres from a node, off every edge, before an order is refused
     shifts: tuple[str, ...] = ()  # optional: the site's shift start times, "HH:MM", for reports (Pilot's shift report)
+    screens: tuple[str, ...] = ()  # optional: addresses agreed to show the panel, for styri check --acceptance
     control: bool = False
     session_hours: float = 8.0
     stop_requires_login: bool = False  # true: Operator stop needs the login, like every other command
@@ -562,6 +564,8 @@ def _link(data: dict, where: str, problems: list[str], namespace: str) -> Link:
     for k in ("manufacturer", "serial"):
         if not r.has(k):
             problems.append(f"{where}{k}: required for protocol: vda5050")
+        elif re.search(r"[+#/]", str(data.get(k))):
+            problems.append(f"{where}{k}: {data.get(k)}: one part of the robot's topics, so without /, + or #")
     actions = data.get("instant_actions", INSTANT_ACTIONS)
     if not isinstance(actions, (list, tuple)) or not all(isinstance(a, str) for a in actions):
         problems.append(f"{where}instant_actions: expected a list of action names")
@@ -767,10 +771,26 @@ def _shifts(v: Any, problems: list[str]) -> tuple[str, ...]:
     return tuple(sorted(out))
 
 
+def _screens(v: Any, problems: list[str]) -> tuple[str, ...]:
+    """site.screens: addresses of the screens agreed to show the panel, for styri check --acceptance."""
+    if v is None:
+        return ()
+    out = []
+    for a in v if isinstance(v, list) else [v]:
+        try:
+            out.append(str(ipaddress.ip_address(str(a).strip())))
+        except ValueError:
+            problems.append(f"site.screens: {a}: an address like 192.168.1.50")
+    return tuple(dict.fromkeys(out))
+
+
 def _settings(data: dict, env: dict, problems: list[str]) -> Settings:
-    site = _Reader(data.get("site"), "site", problems, {"name", "map", "graph", "max_off_graph", "shifts"})
+    site = _Reader(data.get("site"), "site", problems, {"name", "map", "graph", "max_off_graph", "shifts", "screens"})
     control = _Reader(data.get("control"), "control", problems, {"enabled", "session_hours", "stop_requires_login"})
     vda = _Reader(data.get("vda"), "vda", problems, {"broker", "interface"})
+    interface = vda.str("interface") or ""
+    if re.search(r"[+#\s]|^/|/$|/v\d+$", interface):
+        problems.append(f"vda.interface: {interface}: the start of the robots' topics, up to the version and without it, like uagv")
     b = _Reader(vda.data.get("broker"), "vda.broker", problems, {"bundled", "url", "bind", "port", "tls_cert", "tls_key", "tls_ca", "username", "password_env",
                                                                     "client_id"})
     url = b.str("url")
@@ -790,7 +810,7 @@ def _settings(data: dict, env: dict, problems: list[str]) -> Settings:
         problems.append("vda.broker.client_id: 1 to 23 letters, digits, - or _ (what every MQTT broker accepts)")
     enabled = control.bool("enabled", False) or (env.get("STYRI_CONTROL") or "").strip().lower() in ("1", "true", "yes")
     return Settings(site_name=site.str("name"), map=site.str("map"), graph=site.str("graph"), control=enabled,
-                    shifts=_shifts(site.data.get("shifts"), problems),
+                    shifts=_shifts(site.data.get("shifts"), problems), screens=_screens(site.data.get("screens"), problems),
                     max_off_graph=site.num("max_off_graph", Settings.max_off_graph, positive=True),
                     session_hours=control.num("session_hours", Settings.session_hours, positive=True),
                     stop_requires_login=control.bool("stop_requires_login", False),
@@ -832,7 +852,32 @@ def _read(path: str) -> Any:
         mark = getattr(exc, "problem_mark", None)
         where = f" (line {mark.line + 1})" if mark else ""
         raise ConfigError([f"not valid YAML{where}: {getattr(exc, 'problem', None) or exc}"]) from None
+    left = blanks(path)
+    if left:  # by itself: what's wrong with a value nobody has written yet is no help
+        raise ConfigError(left)
     return data
+
+
+BLANK = re.compile(r"<[a-z][^<>]*>", re.I)
+
+
+def blanks(path: str) -> list[str]:
+    """What's still to fill in from a template (presets/site-*.yaml): where, on which line, and what goes there."""
+    out: list[str] = []
+
+    def walk(node, where: str) -> None:
+        if isinstance(node, yaml.MappingNode):
+            for k, v in node.value:
+                walk(v, f"{where}.{k.value}" if where else str(k.value))
+        elif isinstance(node, yaml.SequenceNode):
+            for i, v in enumerate(node.value):
+                walk(v, f"{where}[{i}]")
+        else:
+            m = BLANK.search(str(node.value))
+            if m:
+                out.append(f"{where} (line {node.start_mark.line + 1}): still to fill in: {m[0][1:-1]}")
+    walk(yaml.compose(Path(path).read_text(encoding="utf-8")), "")
+    return out
 
 
 def load_file(path: str, env: dict | None = None) -> tuple[list[RobotMap], list[str]]:

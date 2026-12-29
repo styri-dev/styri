@@ -28,6 +28,8 @@ def test_presets_all_load():
     names = sorted(p.name for p in PRESETS.glob("*.yaml"))
     assert len(names) >= 3
     for p in PRESETS.glob("*.yaml"):
+        if p.name.startswith("site-"):
+            continue  # to fill in first: test_templates.py
         robots, _ = mapping.load_file(str(p), {})
         assert robots[0].value("battery") is not None, p.name
 

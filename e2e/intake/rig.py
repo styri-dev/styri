@@ -52,7 +52,7 @@ def stamp(offset: float = 0.0) -> str:
 
 # ---- the broker ----------------------------------------------------------------
 
-class Broker:
+class Mosquitto:
     """A site's own Mosquitto. `users`: name -> (password, ACL lines); without them, anyone may log in."""
 
     def __init__(self, users: dict | None = None, tls: "Certs | None" = None, port: int | None = None):
@@ -90,6 +90,17 @@ class Broker:
         if self.proc.poll() is None:
             self.kill()
         shutil.rmtree(self.dir, ignore_errors=True)
+
+
+MAKE = os.environ.get("INTAKE_BROKER", "mosquitto")
+
+
+def Broker(users: dict | None = None, tls: "Certs | None" = None, port: int | None = None):  # noqa: N802 (it makes one)
+    """The site's broker, of the make this run is for (brokers.py). Mosquitto unless told otherwise."""
+    if MAKE == "mosquitto":
+        return Mosquitto(users, tls, port)
+    from brokers import MAKES
+    return MAKES[MAKE](users, tls, port)
 
 
 def _listening(port: int) -> bool:
@@ -208,6 +219,53 @@ class Tap:
         self._server.close()
         for s in self._open:
             s.close()
+
+
+class Faults:
+    """A bad network, by the kernel (tc netem), on chosen links only: TCP ports on loopback (a Tap's, so one side of
+    the broker and not the other), or all of ROS 2's UDP. Needs the container's NET_ADMIN, which run.sh gives it."""
+
+    def __init__(self, *ports: int, udp: bool = False, device: str = "lo"):
+        self.device = device
+        self._tc("qdisc", "del", "dev", device, "root", check=False)
+        self._tc("qdisc", "add", "dev", device, "root", "handle", "1:", "prio", "bands", "4", "priomap", *["0"] * 16)
+        self._tc("qdisc", "add", "dev", device, "parent", "1:4", "handle", "40:", "netem", "delay", "0ms")
+        match = [["ip", "protocol", "17", "0xff"]] if udp else [["ip", side, str(p), "0xffff"] for p in ports for side in ("dport", "sport")]
+        for m in match:
+            self._tc("filter", "add", "dev", device, "parent", "1:", "protocol", "ip", "prio", "1", "u32", "match", *m, "flowid", "1:4")
+
+    @staticmethod
+    def _tc(*args: str, check: bool = True) -> None:
+        done = subprocess.run(["tc", *args], capture_output=True, text=True)
+        assert not check or done.returncode == 0, f"tc {' '.join(args)}: {done.stderr}"
+
+    def set(self, *how: str) -> None:
+        """As tc says it: "loss", "20%" or "delay", "500ms"."""
+        self._tc("qdisc", "change", "dev", self.device, "parent", "1:4", "handle", "40:", "netem", "limit", "10000", *how)
+
+    def down(self) -> None:
+        self.set("loss", "100%")
+
+    def up(self) -> None:
+        self.set("delay", "0ms", "loss", "0%")
+
+    def close(self) -> None:
+        self._tc("qdisc", "del", "dev", self.device, "root", check=False)
+
+
+class NoMulticast:
+    """Multicast stops arriving, on every interface, as behind a firewall or on Wi-Fi that filters it. Unicast still works."""
+
+    def __init__(self):
+        self.devices = [name for _, name in socket.if_nameindex() if name == "lo" or name.startswith("eth")]
+        for d in self.devices:
+            Faults._tc("qdisc", "add", "dev", d, "clsact")
+            Faults._tc("filter", "add", "dev", d, "ingress", "protocol", "ip", "prio", "1", "u32",
+                       "match", "ip", "dst", "224.0.0.0/4", "action", "drop")
+
+    def close(self) -> None:
+        for d in self.devices:
+            Faults._tc("qdisc", "del", "dev", d, "clsact", check=False)
 
 
 # ---- vehicles ------------------------------------------------------------------

@@ -28,6 +28,27 @@ def refused_topics(answer) -> bool:
     return any(getattr(code, "value", code) >= 128 for code in answer or ())
 
 
+LOST = {"state": "battery, position, errors and the current order", "connection": "word of robots going on and offline",
+        "visualization": "position between two states", "factsheet": "details such as a robot's top speed"}
+
+
+def denied(interface: str, kinds: dict[str, list[str]], robots: int) -> Trouble:
+    """Topics this login may not read, for which robots, and what's missing on the panel for it. The rest is still shown."""
+    def listed(words: list[str]) -> str:
+        return " and ".join(filter(None, [", ".join(words[:-1]), words[-1]]))
+    groups: dict[tuple, list[str]] = {}  # the robots -> the topics refused for exactly those
+    for kind, names in kinds.items():
+        groups.setdefault(tuple(names), []).append(kind)
+    said = []
+    for names, topics in groups.items():
+        for_whom = "" if len(names) >= robots else f" for {listed(list(names))}" if len(names) < 6 else f" for {len(names)} of {robots} robots"
+        said.append(f"The broker doesn't let Styri read {listed(topics)} under {interface}/{for_whom}, so the panel has no "
+                    f"{'; no '.join(LOST[k] for k in topics if k in LOST)}{' for them' if for_whom else ''}.")
+    title = "Broker login can't read VDA 5050 topics" if len(kinds.get("state", ())) >= robots else "Broker login can't read every VDA 5050 topic"
+    rest = "" if len(kinds) == len(LOST) and all(len(n) >= robots for n in kinds.values()) else " Everything else is shown."
+    return Trouble(title, f"{' '.join(said)}{rest} Allow this login to read {interface}/# and restart Styri. It needs no right to publish while robots are in Listen.")
+
+
 def explain(exc: Exception, broker: Broker, env) -> Trouble:
     url = urlsplit(broker.url or f"mqtt://127.0.0.1:{broker.port}")
     tls = url.scheme == "mqtts"
