@@ -1,6 +1,7 @@
 # Can a partner session run on a Windows laptop?  Styri in WSL 2 (Ubuntu 24.04, Docker's Linux packages), on a Windows host
 # that also plays the site: the MQTT broker and a VDA 5050 robot run on Windows itself, outside WSL, as other machines would.
-# Not Docker Desktop: its licence is for a person to accept.
+# Not covered: Docker Desktop, whose licence is for a person to accept; ROS 2; and WSL's mirrored networking, which GitHub's
+# Windows machines can't do.
 $ErrorActionPreference = "Stop"; $PSNativeCommandUseErrorActionPreference = $false
 $env:WSL_UTF8 = "1"; $distro = "Ubuntu-24.04"
 function Say($t) { Write-Host "`n== $t" }
@@ -43,24 +44,25 @@ $file = (wsl -d $distro -u root -- wslpath -a ("$env:RUNNER_TEMP\styri.yaml" -re
 Wsl2 "mkdir -p /site && cp '$file' /site/styri.yaml && cd /site && docker run --rm --network host -v /site/styri.yaml:/etc/styri/styri.yaml:ro styri-core:ci styri check --seconds 35"
 if ($LASTEXITCODE) { Fail "styri check" }
 Wsl2 "docker run -d --name styri --restart unless-stopped --network host -v /site/styri.yaml:/etc/styri/styri.yaml:ro -v styri-data:/var/lib/styri styri-core:ci"
+# WSL stops, and Styri with it, seconds after its last window closes. This one stays open, as a person's would.
+$window = Start-Process wsl -ArgumentList "-d", $distro, "-u", "root", "--", "sleep", "infinity" -WindowStyle Hidden -PassThru
 Start-Sleep 8
 "on this laptop, http://localhost:8080: $(Opens 'http://localhost:8080/')"
-pip install -q websockets; python e2e/cold-install/panel.py ws://localhost:8080/ws 60; $local = $LASTEXITCODE
+pip install -q websockets; python e2e/cold-install/panel.py ws://localhost:8080/ws 60; if ($LASTEXITCODE) { Wsl2 "docker logs --tail 30 styri"; Fail "the panel on this laptop doesn't show the robot" }
 
 Say "From another computer on the network"
 "as it comes, http://${ip}:8080: $(Opens "http://${ip}:8080/")"
 $inside = (Wsl2 "hostname -I").Trim().Split(" ")[0]
 netsh interface portproxy add v4tov4 listenaddress=0.0.0.0 listenport=8080 connectaddress=$inside connectport=8080 | Out-Null
 New-NetFirewallRule -DisplayName "Styri" -Direction Inbound -Protocol TCP -LocalPort 8080 -Action Allow | Out-Null
-Start-Sleep 2; "with a port proxy to ${inside}: $(Opens "http://${ip}:8080/")"
+Start-Sleep 2; $lan = Opens "http://${ip}:8080/"; "with a port proxy to ${inside}: $lan"
+if (-not $lan) { Fail "not from another computer, with the port proxy" }
 netsh interface portproxy reset | Out-Null
 
-Say "Left alone, with no WSL window open"
-foreach ($s in 30, 60, 90) { Start-Sleep 30; "after $s s: $(Opens 'http://localhost:8080/'), $((wsl -l --running) -join ' ')" }
+Say "Left alone for three minutes, the window open"
+Start-Sleep 180; $still = Opens "http://localhost:8080/"; "still there: $still"; if (-not $still) { Fail "it stopped with the window open" }
 
-Say "Mirrored networking (Windows 11 22H2 and later), which puts WSL on the network itself"
-"[wsl2]`nnetworkingMode=mirrored`n" | Set-Content -Encoding ascii "$env:USERPROFILE\.wslconfig"
-wsl --shutdown; Start-Sleep 10
-Wsl2 "sleep 15; wslinfo --networking-mode; ip -br -4 addr; docker ps --format '{{.Names}} {{.Status}}'"
-"localhost: $(Opens 'http://localhost:8080/'), http://${ip}:8080: $(Opens "http://${ip}:8080/")"
-if ($local) { Fail "the panel on this laptop doesn't show the robot" }
+Say "The window closed (for the record: the guide says to keep it open)"
+Stop-Process $window
+foreach ($s in 30, 60, 90) { Start-Sleep 30; "after $s s: $(Opens 'http://localhost:8080/'), $((wsl -l --running) -join ' ')" }
+exit 0

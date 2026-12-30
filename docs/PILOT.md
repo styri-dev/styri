@@ -30,8 +30,8 @@ fill in. Then come back here for the license.
 
    ```bash
    docker run -d --name styri --restart unless-stopped --network host \
-     -v "$PWD/styri.yaml:/etc/styri/styri.yaml:ro" \
-     -v "$PWD/license.json:/etc/styri/license.json:ro" \
+     -v "$PWD/styri.yaml:/etc/styri/styri.yaml:ro,z" \
+     -v "$PWD/license.json:/etc/styri/license.json:ro,z" \
      -v styri-data:/var/lib/styri \
      ghcr.io/styri-dev/styri-pro:v3.2.1
    ```

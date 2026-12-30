@@ -56,7 +56,7 @@ in_vm 'cloud-init status --wait >/dev/null; . /etc/os-release; echo "$PRETTY_NAM
 
 say "Its firewall and SELinux"
 if [[ $distro == rocky ]]; then
-  in_vm 'rpm -q firewalld || sudo dnf install -y -q firewalld; sudo systemctl enable -q --now firewalld; sudo firewall-cmd --state; getenforce'
+  in_vm 'sudo dnf install -y -q firewalld podman >/dev/null 2>&1; podman --version; sudo systemctl enable -q --now firewalld; sudo firewall-cmd --state; getenforce'
   [[ $(in_vm getenforce) == Enforcing ]] || fail "SELinux isn't enforcing"
 else
   in_vm 'sudo ufw allow OpenSSH >/dev/null && sudo ufw --force enable && sudo ufw status | head -3'
