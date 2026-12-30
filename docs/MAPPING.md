@@ -13,7 +13,7 @@ as an overlay ([below](#your-own-message-types)).
 Mount it at `/etc/styri/styri.yaml`:
 
 ```bash
-docker run --rm --network host -v "$PWD/styri.yaml:/etc/styri/styri.yaml:ro" -v styri-data:/var/lib/styri ghcr.io/styri-dev/styri-core:v3.2.1
+docker run --rm --network host -v "$PWD/styri.yaml:/etc/styri/styri.yaml:ro" -v styri-data:/var/lib/styri ghcr.io/styri-dev/styri-core:v3.2.2
 ```
 
 or put it anywhere and point `STYRI_CONFIG` at it. Without a file, the
@@ -30,12 +30,12 @@ Seven presets ship in the image, under `/opt/styri/presets/` (and in
 | `nav2.yaml` | Any robot running Nav2: navigation status (the latest NavigateToPose goal), battery, speed |
 | `turtlebot4.yaml` | TurtleBot 4, real or in the Nav2 / Gazebo simulation, including docked or not |
 | `styri-sim.yaml` | The simulated robot in this repo: every kind of mapping |
-| `site-vda5050.yaml` | A site with VDA 5050 robots and its own broker: fill in each `<...>`, nothing else |
-| `site-ros2.yaml` | A site with ROS 2 robots: fill in each `<...>`, nothing else |
+| `site-vda5050.yaml` | A site with VDA 5050 robots and its own broker: fill in each `<...>`, nothing else. From 3.2.2 |
+| `site-ros2.yaml` | A site with ROS 2 robots: fill in each `<...>`, nothing else. From 3.2.2 |
 | `mixed-fleet.yaml` | A ROS 2 robot and a VDA 5050 vehicle on one map: copy it and change the names |
 
 ```bash
-docker run --rm --network host -e STYRI_CONFIG=/opt/styri/presets/turtlebot4.yaml -v styri-data:/var/lib/styri ghcr.io/styri-dev/styri-core:v3.2.1
+docker run --rm --network host -e STYRI_CONFIG=/opt/styri/presets/turtlebot4.yaml -v styri-data:/var/lib/styri ghcr.io/styri-dev/styri-core:v3.2.2
 ```
 
 ## Check a file before you deploy it
@@ -46,7 +46,7 @@ find. It exits 0 when everything passes, 1 when a mapping fails and 2 when the
 file itself can't be used. Like the panel, it only listens.
 
 ```bash
-docker run --rm --network host -v "$PWD/styri.yaml:/etc/styri/styri.yaml:ro" ghcr.io/styri-dev/styri-core:v3.2.1 styri check
+docker run --rm --network host -v "$PWD/styri.yaml:/etc/styri/styri.yaml:ro" ghcr.io/styri-dev/styri-core:v3.2.2 styri check
 ```
 
 ```
@@ -199,7 +199,7 @@ docker run --rm --network host \
   -v "$PWD/styri-msgs:/opt/styri/overlay:ro" \
   -v "$PWD/styri.yaml:/etc/styri/styri.yaml:ro" \
   -v styri-data:/var/lib/styri \
-  ghcr.io/styri-dev/styri-core:v3.2.1
+  ghcr.io/styri-dev/styri-core:v3.2.2
 ```
 
 **3. Check it.** `styri check` (and the log at start) lists every overlay it
@@ -232,7 +232,7 @@ site:
   map: /etc/styri/site/map.yaml      # optional background
   graph: /etc/styri/site/graph.json  # node graph for VDA 5050 orders
   max_off_graph: 2                   # metres from a node, off every edge, before an order is refused
-  screens: ["192.168.1.50"]          # optional: screens that must show the panel, for styri check --acceptance
+  screens: ["192.168.1.50"]          # optional, from 3.2.2: screens that must show the panel, for styri check --acceptance
   shifts: ["06:00", "14:00", "22:00"]  # optional: when shifts start, for Styri Pilot's shift report
 
 control:
