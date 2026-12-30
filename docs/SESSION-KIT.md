@@ -1,7 +1,7 @@
 # Session kit
 
 For a short session on someone else's robots, when there's no time to debug. Everything here is in
-the Styri image, from the first release after 3.2.0, and works without internet.
+the Styri image, from 3.2.1, and works without internet.
 
 ## Before the session
 

@@ -428,6 +428,7 @@ jobs:
       - uses: softprops/action-gh-release@v3
         with:
           generate_release_notes: true
+          append_body: true # a draft written by hand keeps its notes, first
           body: |
             ```bash
             docker run --rm --network host -v styri-data:/var/lib/styri ghcr.io/styri-dev/styri-core:${{ github.ref_name }}
