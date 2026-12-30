@@ -19,7 +19,8 @@ from rig import Broker, Faults, Obedient, Styri, Tap, robot, site, until
 pytestmark = pytest.mark.xdist_group("network")
 ROBOTS = 20
 SHOWN = int(os.environ.get("LOAD_SHOWN", 3))
-ROUNDS = int(os.environ.get("LATENCY_ROUNDS", 2))
+ROUNDS = int(os.environ.get("LATENCY_ROUNDS", 2))  # each is one Pause and one Operator stop for every robot shown
+STOP_ALLS = int(os.environ.get("LATENCY_STOP_ALLS", ROUNDS))
 GRAPH = {"nodes": [{"id": "n1", "x": 3, "y": 4, "map_id": "plant-a"}, {"id": "n2", "x": 8, "y": 4, "map_id": "plant-a"}],
          "edges": [{"id": "e12", "start": "n1", "end": "n2"}, {"id": "e21", "start": "n2", "end": "n1"}]}
 
@@ -81,6 +82,7 @@ def test_round_trip(make, tmp_path, lag):
             got["stop: on the panel"].append(shown(n, lambda r: r["stop"] == "stopped" and r["driving"] is False, at))
             click(n, "RESUME", "stopPause")
             shown(n, lambda r: not r["paused"] and r["task"]["state"] not in ("active", "paused"), 0)
+    for _ in range(STOP_ALLS):
         for n in mine:
             click(n, "GOAL", "order", node="n2")
         for n in mine:
@@ -105,3 +107,6 @@ def test_round_trip(make, tmp_path, lag):
     assert out["stop: reaches the robot"]["median_ms"] < lag + 100, out
     assert out["stop: reaches the robot"]["worst_ms"] < 3 * lag + 500, out
     assert out["stop: on the panel"]["worst_ms"] < 4 * lag + 2500, out
+    # A confirmed stop doesn't wait for the panel's next refresh, half a second away on average.
+    # Two round trips, not one: like a Mosquitto as it comes, this link holds a small packet back until the last is confirmed.
+    assert out["stop: on the panel"]["median_ms"] < 4 * lag + 350, out

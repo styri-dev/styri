@@ -39,6 +39,7 @@ from .static import StaticFiles
 logger = logging.getLogger("styri_bridge")
 
 SNAPSHOT_PERIOD = 1.0  # seconds
+TOGETHER = 0.02  # seconds: stops confirmed this close together, as after Stop all, go out in one message
 MAX_PREVIEW = 8000  # characters of a message shown on the Topics tab
 READ_ONLY = "Control is off: this panel is view-only and sends nothing to the robot."
 MAX_MESSAGE = 16 * 1024  # bytes from a browser
@@ -143,6 +144,7 @@ class BridgeServer:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._snapshots: dict[int, dict] = {}
         self.last_fleet: dict | None = None  # the last fleet message, as sent
+        self._fleet_due = False  # one is on its way, ahead of the next refresh
         # Extension points (see extensions.py). Empty in Styri Core.
         self.actions: dict[str, Action] = {}
         self.routes: dict[str, Route] = {"/site/map": self._site_image}
@@ -251,6 +253,7 @@ class BridgeServer:
     def _tap(self, view: RobotView) -> None:
         """Have the robot's ROS topics feed its live model."""
         link, live, taps = view.map.link, view.live, view.monitor.taps
+        live.on_stopped = self._stop_confirmed
         if link.pose_tf:
             tf = model.TfPose(live)
             taps[link.pose] = taps[f"{link.pose}_static"] = tf.message
@@ -325,6 +328,23 @@ class BridgeServer:
         if self.vda is not None:
             self.vda.shown()
         return message
+
+    def _stop_confirmed(self) -> None:
+        """A robot has just said it stands still after an Operator stop: show it now, not at the next refresh. Any thread."""
+        if self._loop is not None and self._loop.is_running():
+            self._loop.call_soon_threadsafe(self._fleet_soon)
+
+    def _fleet_soon(self) -> None:
+        if not self._fleet_due:
+            self._fleet_due = True
+            self._loop.call_later(TOGETHER, self._fleet_now)
+
+    def _fleet_now(self) -> None:
+        self._fleet_due = False
+        try:
+            self.publish_threadsafe(self.fleet())
+        except Exception:  # the next refresh says it
+            logger.exception("fleet message failed")
 
     def _stop_all_progress(self) -> dict | None:
         """Each robot's stop, for the Stop all banner. A status that has timed out stays as it ended."""

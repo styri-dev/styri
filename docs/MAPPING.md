@@ -358,7 +358,8 @@ listens under `interface` only.
 leaves out topics a login may not read without saying so: a robot that says it's online and sends no state gets a warning
 that names the login. RabbitMQ doesn't deliver retained messages to Styri's subscription, so a robot shows with its next
 state, not at once. It also can't carry a dot inside a topic level: a robot whose manufacturer, serial or version level
-has one (`acme.robots`, `v2.1`) never shows through it. Change the name on the robot, or use another broker.
+has one (`acme.robots`, `v2.1`) never shows through it. Change the name on the robot, or use another broker. On a slow link, `set_tcp_nodelay true`
+in the site's `mosquitto.conf` saves a round trip: without it Mosquitto holds a small message back until the last one is confirmed.
 
 **The node graph** is a JSON file:
 

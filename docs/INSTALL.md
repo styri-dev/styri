@@ -24,6 +24,16 @@ docker --version
 sudo apt-get update && sudo apt-get install -y docker.io
 ```
 
+On Red Hat Enterprise Linux, Rocky and AlmaLinux 9, which come with Podman instead, Docker's own packages:
+
+```bash
+sudo dnf install -y dnf-plugins-core && sudo dnf config-manager --add-repo https://download.docker.com/linux/rhel/docker-ce.repo
+```
+
+```bash
+sudo dnf install -y docker-ce docker-ce-cli containerd.io && sudo systemctl enable --now docker
+```
+
 For other systems, see [Docker's own guide](https://docs.docker.com/engine/install/). Then let your user run Docker, and
 log out and in again. Without this, every `docker` command here needs `sudo` in front ("permission denied … docker.sock"):
 
@@ -60,6 +70,10 @@ With firewalld (Red Hat, Rocky, Fedora):
 sudo firewall-cmd --permanent --add-port=8080/tcp && sudo firewall-cmd --reload
 ```
 
+```bash
+sudo firewall-cmd --permanent --add-port=7400-7649/udp && sudo firewall-cmd --reload
+```
+
 ## 3. The site's file
 
 Make a folder for the site and take the template for your robots:
@@ -69,7 +83,7 @@ mkdir -p ~/styri && cd ~/styri
 ```
 
 ```bash
-docker run --rm ghcr.io/styri-dev/styri-core:v3.2.0 cat /opt/styri/presets/site-vda5050.yaml > styri.yaml
+docker run --rm ghcr.io/styri-dev/styri-core:v3.2.2 cat /opt/styri/presets/site-vda5050.yaml > styri.yaml
 ```
 
 For ROS 2 robots it's `site-ros2.yaml`. For both on one site, start from one and copy the other's robots under `robots:`.
@@ -92,7 +106,7 @@ No password, or only ROS 2 robots? Make it an empty file: `touch styri.env`.
 ## 4. Check it
 
 ```bash
-docker run --rm --network host --env-file styri.env -v "$PWD/styri.yaml:/etc/styri/styri.yaml:ro" ghcr.io/styri-dev/styri-core:v3.2.0 styri check
+docker run --rm --network host --env-file styri.env -v "$PWD/styri.yaml:/etc/styri/styri.yaml:ro" ghcr.io/styri-dev/styri-core:v3.2.2 styri check
 ```
 
 A value you missed is named with its line: `robots[0].serial (line 23): still to fill in: …`. Then each robot gets a
@@ -104,7 +118,7 @@ such as no factsheet from a robot in Listen, needs no fixing.
 ```bash
 docker run -d --name styri --restart unless-stopped --network host --env-file styri.env \
   -v "$PWD/styri.yaml:/etc/styri/styri.yaml:ro" -v styri-data:/var/lib/styri \
-  ghcr.io/styri-dev/styri-core:v3.2.0
+  ghcr.io/styri-dev/styri-core:v3.2.2
 ```
 
 `--restart unless-stopped` brings it back after a reboot, as long as Docker itself starts: `sudo systemctl enable docker`
