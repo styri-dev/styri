@@ -27,7 +27,7 @@ $env:BROKER_URL = "mqtt://127.0.0.1:1883"; $env:SERIAL = "SN-0001"; $env:VDA_VER
 Start-Sleep 3; Start-Process node -ArgumentList "sim.js" -WindowStyle Hidden; Pop-Location
 
 Say "Docker in WSL, as the guide does it on Ubuntu"
-Wsl2 "apt-get update -qq && apt-get install -y -qq docker.io git >/dev/null && docker --version && systemctl is-active docker"
+Wsl2 "apt-get update -qq && apt-get install -y -qq docker.io docker-buildx git >/dev/null && docker --version && systemctl is-active docker"
 if ($LASTEXITCODE) { Fail "Docker doesn't run in WSL" }
 Wsl2 "git clone -q https://github.com/$env:GITHUB_REPOSITORY /src && cd /src && git fetch -q origin $env:COMMIT && git checkout -q $env:COMMIT && docker build -q -t styri-core:ci ."
 if ($LASTEXITCODE) { Fail "the image didn't build" }
