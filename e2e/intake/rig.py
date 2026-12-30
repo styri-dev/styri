@@ -10,9 +10,11 @@ from __future__ import annotations
 import collections
 import datetime as dt
 import importlib.util
+import itertools
 import json
 import os
 import queue
+import re
 import shutil
 import signal
 import socket
@@ -31,10 +33,20 @@ from websockets.sync.client import connect
 PASSWORD = "intake-tests"  # the test panel's admin password, nothing else's
 
 
+# Each worker hands out its own ports, below those the system gives to outgoing connections: a port that was free a
+# moment ago can't have gone to another test, or to a client, by the time its server starts.
+_WORKER = int(re.sub(r"\D", "", os.environ.get("PYTEST_XDIST_WORKER", "")) or 0)
+_ports = itertools.cycle(range(12000 + 1000 * _WORKER, 13000 + 1000 * _WORKER))
+
+
 def free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+    for port in _ports:
+        with socket.socket() as s:
+            try:
+                s.bind(("127.0.0.1", port))
+                return port
+            except OSError:
+                pass
 
 
 def until(check, timeout: float = 10.0, every: float = 0.05):
