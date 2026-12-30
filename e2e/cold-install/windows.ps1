@@ -17,10 +17,10 @@ wsl -l -v
 Say "The site, on Windows: a broker and a VDA 5050 robot"
 $ip = (Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway -and $_.InterfaceAlias -notlike "vEthernet*" } | Select-Object -First 1).IPv4Address.IPAddress
 "this machine is $ip"
-choco install mosquitto -y --no-progress | Select-Object -Last 3
-Stop-Service mosquitto -ErrorAction SilentlyContinue
-"listener 1883 0.0.0.0`nallow_anonymous true" | Set-Content -Encoding ascii "$env:RUNNER_TEMP\m.conf"
-Start-Process -FilePath "$env:ProgramFiles\mosquitto\mosquitto.exe" -ArgumentList "-c", "$env:RUNNER_TEMP\m.conf" -WindowStyle Hidden
+$broker = "$env:RUNNER_TEMP\broker"; New-Item -ItemType Directory $broker | Out-Null; Push-Location $broker
+npm init -y | Out-Null; npm install --silent aedes@0.51.3
+'require("net").createServer(require("aedes")().handle).listen(1883, "0.0.0.0")' | Set-Content -Encoding ascii broker.js
+Start-Process node -ArgumentList "broker.js" -WindowStyle Hidden; Pop-Location
 New-NetFirewallRule -DisplayName "site broker" -Direction Inbound -Protocol TCP -LocalPort 1883 -Action Allow | Out-Null
 Push-Location e2e/vda-sim; npm ci --silent
 $env:BROKER_URL = "mqtt://127.0.0.1:1883"; $env:SERIAL = "SN-0001"; $env:VDA_VERSION = "2.0.0"; $env:START_NODE = "n1"

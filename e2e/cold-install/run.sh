@@ -74,8 +74,9 @@ docker run -d --name broker --network host styri-broker:ci >/dev/null
 docker run -d --name agv --network host --restart on-failure -e BROKER_URL=mqtt://$host:1883 -e MQTT_USER=fleet -e MQTT_PASSWORD=fleet-pass \
   -e SERIAL=SN-0001 -e VDA_VERSION=2.0.0 -e START_NODE=n1 -e START_X=2 -e START_Y=2 styri-vda-sim:ci >/dev/null
 docker run -d --name amr --network host -e ROS_DOMAIN_ID=0 -e SIM_NAMESPACE=/amr01 styri-sim:ci >/dev/null
-sleep 5; maker=$(timeout 10 docker exec broker mosquitto_sub -h $host -u fleet -P fleet-pass -t 'uagv/+/+/+/state' -C 1 -F %t | cut -d/ -f3)
-echo "the VDA 5050 robot is $maker/SN-0001"
+state=$(timeout 60 docker exec broker mosquitto_sub -h $host -u fleet -P fleet-pass -t 'uagv/+/+/+/state' -C 1 -F %t) || {
+  docker logs broker; docker logs agv; fail "the VDA 5050 robot says nothing"; }
+maker=$(cut -d/ -f3 <<< "$state"); echo "the VDA 5050 robot is $maker/SN-0001"
 
 say "Step 1: Docker"
 in_vm docker --version 2>&1 && fail "Docker was already there" || true
