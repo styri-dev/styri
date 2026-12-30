@@ -94,7 +94,8 @@ class Vehicle:
     version: str = DEFAULT_VERSION
     orders_sent: int = 0
     cancelled: str | None = None  # the order Styri cancelled: a cleared order then means idle, not done
-    stop_until: float = 0.0
+    stop_until: float = 0.0       # the last Operator stop is repeated until then
+    stops: int = 0                # how many there were: a new one takes the repeating over
     state: dict | None = None
     already_noted: deque = field(default_factory=lambda: deque(maxlen=50))  # actions refused as already done, logged once each
     next_factsheet_request: float = 0.0
@@ -870,15 +871,19 @@ class VdaClient:
         if not types:
             raise VdaError("neither startPause nor cancelOrder is in this robot's instant_actions")
         sent = await self.send(v, "instantActions", orders.instant(*types))
-        if time.monotonic() > v.stop_until:
-            v.stop_until = time.monotonic() + STOP_GIVE_UP
-            asyncio.get_running_loop().create_task(self._until_stopped(v, types))
+        v.stops += 1  # every stop is repeated, also one soon after another
+        v.stop_until = time.monotonic() + STOP_GIVE_UP
+        asyncio.get_running_loop().create_task(self._until_stopped(v, types, v.stops, view.live.stop_sent_at))
         return sent
 
-    async def _until_stopped(self, v: Vehicle, types: list[str]) -> None:
+    async def _until_stopped(self, v: Vehicle, types: list[str], stop: int, sent_at: float | None) -> None:
+        live = v.view.live
         while time.monotonic() < v.stop_until:
             await asyncio.sleep(STOP_RETRY)
-            if v.view.live.driving is False:
+            if v.stops != stop or time.monotonic() >= v.stop_until:
+                return  # another stop repeats itself now, or the robot was switched to Listen
+            # Stopped, or since then told to go again: another stop now would be one nobody asked for.
+            if live.driving is False or live.stop_done_at is not None or live.stop_sent_at != sent_at:
                 return
             try:
                 await self.send(v, "instantActions", orders.instant(*types))

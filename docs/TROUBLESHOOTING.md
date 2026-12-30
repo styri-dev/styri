@@ -211,6 +211,10 @@ What's in it, and a fallback broker for a site visit: [SESSION-KIT.md](SESSION-K
 
 ## The panel says "Lost connection to bridge"
 
+If `docker logs styri` ends with `Permission denied: '/etc/styri/styri.yaml'`, Styri may not read its file. With SELinux
+(Red Hat, Rocky, Fedora), mount it with `:ro,z` instead of `:ro`, as in [INSTALL.md](INSTALL.md#5-run-it). Otherwise, let
+everyone read it: `chmod 644 styri.yaml`.
+
 The browser can't reach port 8080 on the machine running Styri. If it never could from
 other computers, open TCP 8080 in that machine's firewall ([INSTALL.md](INSTALL.md#2-the-firewall)). Check that the
 container is running (`docker ps`) and that nothing else uses port 8080

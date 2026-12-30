@@ -2,7 +2,7 @@
 
 import pytest
 
-from styri_bridge.fallback import config
+from styri_bridge.fallback import Listener, Turned, config, topics, words
 
 
 def test_the_bridge_only_reads():
@@ -24,3 +24,32 @@ def test_the_lan_needs_a_login_and_this_machine_doesnt():
 def test_what_it_wont_write(bad):
     with pytest.raises(ValueError):
         config(1883, "/f", **bad)
+
+
+def refusal(**what):
+    turned = Turned()
+    for k, v in what.items():
+        setattr(turned, k, v)
+    return "\n".join(words(turned, "styri"))
+
+
+def test_refused_topics_are_named_with_what_is_missing_without_them():
+    said = refusal(refused=["uagv/+/+/+/state"])
+    assert "doesn't let the login styri read" in said and "uagv/+/+/+/state" in said and "battery" in said and "visualization" not in said
+    assert refusal() == "" and "Nothing is copied" in refusal(login="Not authorized")
+
+
+def test_a_refused_topic_is_left_out_of_the_bridge():
+    every = topics(("uagv",))
+    text = config(1883, "/f", bridge="mqtt://b", without=(every[1],))
+    assert f"topic {every[1]} in 0" not in text and all(f"topic {t} in 0" in text for t in every if t != every[1])
+
+
+def test_silence_is_said_and_a_state_ends_it():
+    ear = Listener.__new__(Listener)
+    ear.robots = {k: set() for k in ("connection", "state", "visualization", "factsheet")}
+    assert "nothing from any robot" in ear.words()[0]
+    ear.robots["connection"].add("acme/S1")
+    assert "1 robot known" in ear.words()[0] and "Mosquitto" in ear.words()[1]
+    ear.robots["state"].add("acme/S1")
+    assert ear.words() == []

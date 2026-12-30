@@ -137,6 +137,7 @@ def problem(domain: int, others: list[int], via: str | None = None, hears_itself
         return (f"No ROS 2 robot found on domain {domain}, and multicast is blocked on this machine: Styri doesn't even hear itself. "
                 "ROS 2 finds robots by multicast. Allow UDP to 239.255.0.1 in this machine's firewall, or set ROS_STATIC_PEERS to the "
                 "robot's address, and restart Styri.")
-    return (f"No ROS 2 robot found on domain {domain}, and no other ROS 2 traffic heard. Check that the robot is on this network. If it is, "
-            "the network may block multicast, as many Wi-Fi networks do: set ROS_STATIC_PEERS to the robot's address. If the robots use a "
+    ports = 7400 + 250 * domain
+    return (f"No ROS 2 robot found on domain {domain}, and no other ROS 2 traffic heard. Check that the robot is on this network, and that this "
+            f"machine's firewall lets in UDP {ports} to {ports + 249}. If so, the network may block multicast, as many Wi-Fi networks do: set ROS_STATIC_PEERS to the robot's address. If the robots use a "
             "discovery server, set ROS_DISCOVERY_SERVER to its address and port. Then restart Styri.")

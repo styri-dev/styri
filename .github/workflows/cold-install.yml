@@ -1,0 +1,44 @@
+# docs/INSTALL.md, followed to the letter on machines that have never seen Docker (e2e/cold-install/run.sh): fresh x86 VMs
+# of Ubuntu 24.04, and of Rocky Linux 9 with SELinux enforcing and firewalld.
+# When the guide or these files change, and by hand: Actions → cold install → Run workflow, before a release.
+name: cold install
+
+on:
+  pull_request:
+    paths: [docs/INSTALL.md, "presets/site-*", "e2e/cold-install/**", .github/workflows/cold-install.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cold-install-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: ${{ matrix.distro }}
+    strategy:
+      fail-fast: false
+      matrix: {distro: [ubuntu, rocky]}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils
+      - run: pip install --break-system-packages websockets
+      - run: |
+          docker build -q -t styri-core:ci .
+          docker build -q -t styri-sim:ci sim
+          docker build -q -t styri-vda-sim:ci e2e/vda-sim
+      - run: e2e/cold-install/run.sh ${{ matrix.distro }}
+
+  windows:  # WSL 2 on a Windows host, for a visit with a Windows laptop
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env:
+      COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v7
+      - shell: pwsh
+        run: e2e/cold-install/windows.ps1
