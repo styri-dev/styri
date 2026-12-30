@@ -6,7 +6,7 @@ import json
 import pytest
 
 from styri_bridge import mapping
-from styri_bridge.model import Live, RobotView, is_stale, overlay_health
+from styri_bridge.model import Live, RobotView, is_stale, overlay_health, stop_over, stop_sent
 from styri_bridge.model import describe as model_describe
 from styri_bridge.monitor import Monitor
 from styri_bridge.sitemap import Graph, GraphError, from_site, to_site
@@ -540,6 +540,50 @@ def test_a_vehicle_back_on_2x_is_supported_again():
     feed_v3(c, "state", v3_state())
     feed(c, "state", state())
     assert view.live.unsupported is None and health(view)["level"] == "ok"
+
+
+def stops_sent(c):
+    return sum(any(a["actionType"] == "startPause" for a in m["actions"]) for m in sent(c, "instantActions"))
+
+
+def test_a_stop_isnt_repeated_once_the_robot_was_told_to_go_again(monkeypatch):
+    """Stopped, resumed and driving again, all before the first repeat was due."""
+    monkeypatch.setattr("styri_bridge.vda.client.STOP_RETRY", 0.05)
+    c, view = client()
+
+    async def go():
+        feed(c, "state", state(driving=True))
+        stop_sent(view.live)
+        await c.operator_stop(view)
+        feed(c, "state", state(driving=False))
+        await c.resume(view)
+        stop_over(view.live)
+        feed(c, "state", state(driving=True))
+        await asyncio.sleep(0.2)
+    asyncio.run(go())
+    assert stops_sent(c) == 1
+
+
+def test_a_second_stop_soon_after_the_first_is_repeated_too(monkeypatch):
+    monkeypatch.setattr("styri_bridge.vda.client.STOP_RETRY", 0.05)
+    c, view = client()
+
+    async def go():
+        for _ in range(2):
+            feed(c, "state", state(driving=True))
+            stop_sent(view.live)
+            await c.operator_stop(view)
+            first = stops_sent(c)
+            await asyncio.sleep(0.18)  # it drives on: the stop got lost
+            assert stops_sent(c) - first in (2, 3)  # by one run of repeats, not two
+            feed(c, "state", state(driving=False))
+            await c.resume(view)
+            stop_over(view.live)
+        feed(c, "state", state(driving=True))
+        done = stops_sent(c)
+        await asyncio.sleep(0.2)
+        assert stops_sent(c) == done
+    asyncio.run(go())
 
 
 # ---- interface names (VDA 5050 2.x, section 6.3) ----------------------------
