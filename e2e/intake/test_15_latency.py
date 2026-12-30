@@ -97,6 +97,7 @@ def test_round_trip(make, tmp_path, lag):
         got["stop all: last one on the panel"].append(time.monotonic() - at)
         for n in mine:
             click(n, "RESUME", "stopPause")
+        for n in mine:
             shown(n, lambda r: not r["paused"] and r["task"]["state"] not in ("active", "paused"), 0)
     out = {k: ms(v) for k, v in got.items()}
     print("\nLATENCY " + json.dumps({"lag_each_way_ms": lag, "robots": ROBOTS, "commanded": len(mine), **out}))
