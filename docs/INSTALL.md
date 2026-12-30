@@ -106,11 +106,12 @@ No password, or only ROS 2 robots? Make it an empty file: `touch styri.env`.
 ## 4. Check it
 
 ```bash
-docker run --rm --network host --env-file styri.env -v "$PWD/styri.yaml:/etc/styri/styri.yaml:ro" ghcr.io/styri-dev/styri-core:v3.2.2 styri check
+docker run --rm --network host --env-file styri.env -v "$PWD/styri.yaml:/etc/styri/styri.yaml:ro" ghcr.io/styri-dev/styri-core:v3.2.2 styri check --seconds 35
 ```
 
 A value you missed is named with its line: `robots[0].serial (line 23): still to fill in: …`. Then each robot gets a
-PASS or FAIL. Fix what fails and run it again; it only listens, so it's safe to run as often as you like. A WARN,
+PASS or FAIL. It listens for 35 seconds, because a VDA 5050 robot that stands still may say something only every 30.
+Fix what fails and run it again; it only listens, so it's safe to run as often as you like. A WARN,
 such as no factsheet from a robot in Listen, needs no fixing.
 
 ## 5. Run it
