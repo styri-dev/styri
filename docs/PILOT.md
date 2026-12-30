@@ -10,8 +10,8 @@ after you buy, raises that.
 
 ## Install
 
-On a clean machine, follow [INSTALL.md](INSTALL.md) first: Docker 20.10.12 or later, the firewall, and, from 3.2.2 (not
-released yet), a `styri.yaml` to fill in. Then come back here for the license.
+On a clean machine, follow [INSTALL.md](INSTALL.md) first: Docker 20.10.12 or later, the firewall, and a `styri.yaml` to
+fill in. Then come back here for the license.
 
 1. **List your robots** in `styri.yaml` ([MAPPING.md](MAPPING.md)), told
    apart by namespace and/or ROS domain:
@@ -33,7 +33,7 @@ released yet), a `styri.yaml` to fill in. Then come back here for the license.
      -v "$PWD/styri.yaml:/etc/styri/styri.yaml:ro" \
      -v "$PWD/license.json:/etc/styri/license.json:ro" \
      -v styri-data:/var/lib/styri \
-     ghcr.io/styri-dev/styri-pro:v3.2.1
+     ghcr.io/styri-dev/styri-pro:v3.2.2
    ```
 
    `/etc/styri/license.json` is where Styri looks. To keep the license
@@ -44,7 +44,7 @@ released yet), a `styri.yaml` to fill in. Then come back here for the license.
    - Open the panel on port 8080: the **Fleet** tab lists your robots.
    - `styri check` tests every robot's mapping against the live network:
      `docker exec styri /ros_entrypoint.sh styri check`.
-   - From 3.2.2, not released yet: `styri check --acceptance` goes through the site's checklist:
+   - From 3.2.2: `styri check --acceptance` goes through the site's checklist:
      `docker exec styri /ros_entrypoint.sh styri check --acceptance`.
    - `styri-license verify` reads the license back:
      `docker exec styri styri-license verify /etc/styri/license.json`.
@@ -58,7 +58,7 @@ the site's machine (`uname -m`: `x86_64` is amd64, `aarch64` is arm64), then:
 
 ```bash
 sha256sum -c --ignore-missing SHA256SUMS.txt
-docker load < styri-pro-v3.2.1-linux-amd64.tar.gz
+docker load < styri-pro-v3.2.2-linux-amd64.tar.gz
 ```
 
 and run it as above. Air-gapped Kubernetes: the same releases have signed Zarf

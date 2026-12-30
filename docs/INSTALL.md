@@ -3,10 +3,6 @@
 From a clean Linux machine to a panel that starts by itself. About half an hour, most of it downloading.
 The [Quickstart](../README.md#quickstart) is shorter, for a first look.
 
-> **This guide needs Styri 3.2.2, which isn't released yet.** The templates in step 3 and the acceptance check in step 6
-> aren't in 3.2.1. Until 3.2.2 is out, do steps 1 and 2 here, then use the [Quickstart](../README.md#quickstart) with a
-> `styri.yaml` you write from [MAPPING.md](MAPPING.md).
-
 ## What you need
 
 - **A Linux machine that stays on**, on the robots' network: amd64 or arm64, 2 GB of memory, 5 GB of free disk.

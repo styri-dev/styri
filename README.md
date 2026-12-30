@@ -14,19 +14,19 @@ Styri — one offline operator panel for ROS 2 and VDA 5050 robots. See, send an
 Run it on any Linux box on the robots' network (amd64 or arm64), with Docker 20.10.12 or later:
 
 ```bash
-docker run --rm --network host -v styri-data:/var/lib/styri ghcr.io/styri-dev/styri-core:v3.2.1
+docker run --rm --network host -v styri-data:/var/lib/styri ghcr.io/styri-dev/styri-core:v3.2.2
 ```
 
 Open **http://&lt;this machine's IP&gt;:8080**. No answer from another computer? Open TCP port 8080 in this machine's firewall. Host networking lets Styri see DDS discovery on your LAN. Open source: [read the code](.) before you run it.
 
 Activity is kept in the styri-data volume; removing it erases the history.
 
-**Installing it on a site?** [docs/INSTALL.md](docs/INSTALL.md) goes from a clean machine to a checked panel: Docker, the firewall, a file to fill in, and an acceptance check. It needs 3.2.2, which isn't released yet.
+**Installing it on a site?** [docs/INSTALL.md](docs/INSTALL.md) goes from a clean machine to a checked panel: Docker, the firewall, a file to fill in, and an acceptance check.
 
 **A mixed fleet, no hardware?** One ROS 2 robot and two VDA 5050 vehicles on one map, all simulated:
 
 ```bash
-git clone --branch v3.2.1 https://github.com/styri-dev/styri
+git clone --branch v3.2.2 https://github.com/styri-dev/styri
 cd styri/examples/mixed-fleet && docker compose up
 ```
 
@@ -37,7 +37,7 @@ The first run builds the simulated robots, which takes a few minutes. Open **htt
 **Trying it on a laptop?** On a Mac or Windows (Docker Desktop or Colima), publish the port instead of using host networking, then open **http://localhost:8080**:
 
 ```bash
-docker run --rm -p 8080:8080 -v styri-data:/var/lib/styri ghcr.io/styri-dev/styri-core:v3.2.1
+docker run --rm -p 8080:8080 -v styri-data:/var/lib/styri ghcr.io/styri-dev/styri-core:v3.2.2
 ```
 
 On a laptop, Styri sees VDA 5050 robots through your site's broker and runs the mixed-fleet demo. It can't see ROS 2 robots on the network: DDS discovery doesn't reach into Docker's VM ([why](docs/TROUBLESHOOTING.md)).
@@ -113,7 +113,7 @@ One container: a small bridge subscribes to your ROS 2 topics and serves a stati
 ## Configuration
 
 Pass settings as environment variables, for example
-`docker run -e ROS_DOMAIN_ID=7 -e STYRI_MIN_VOLTAGE=23.0 --rm --network host -v styri-data:/var/lib/styri ghcr.io/styri-dev/styri-core:v3.2.1`.
+`docker run -e ROS_DOMAIN_ID=7 -e STYRI_MIN_VOLTAGE=23.0 --rm --network host -v styri-data:/var/lib/styri ghcr.io/styri-dev/styri-core:v3.2.2`.
 
 | Variable | Default | |
 |---|---|---|
@@ -137,7 +137,7 @@ fields:
 ```
 
 ```bash
-docker run --rm --network host -v "$PWD/styri.yaml:/etc/styri/styri.yaml:ro" ghcr.io/styri-dev/styri-core:v3.2.1 styri check
+docker run --rm --network host -v "$PWD/styri.yaml:/etc/styri/styri.yaml:ro" ghcr.io/styri-dev/styri-core:v3.2.2 styri check
 ```
 
 `styri check` tests the file against the live robot and names anything it can't
