@@ -40,7 +40,7 @@ robots:
   - {name: agv-01, protocol: vda5050, manufacturer: acme, serial: SN-0001}
 "@ -replace "`r", "" | Set-Content -Encoding ascii -NoNewline "$env:RUNNER_TEMP\styri.yaml"
 $file = (wsl -d $distro -u root -- wslpath -a ("$env:RUNNER_TEMP\styri.yaml" -replace "\\", "/")).Trim()
-Wsl2 "mkdir -p /site && cp '$file' /site/styri.yaml && cd /site && docker run --rm --network host -v /site/styri.yaml:/etc/styri/styri.yaml:ro styri-core:ci styri check"
+Wsl2 "mkdir -p /site && cp '$file' /site/styri.yaml && cd /site && docker run --rm --network host -v /site/styri.yaml:/etc/styri/styri.yaml:ro styri-core:ci styri check --seconds 35"
 if ($LASTEXITCODE) { Fail "styri check" }
 Wsl2 "docker run -d --name styri --restart unless-stopped --network host -v /site/styri.yaml:/etc/styri/styri.yaml:ro -v styri-data:/var/lib/styri styri-core:ci"
 Start-Sleep 8
