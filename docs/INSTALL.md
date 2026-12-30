@@ -20,8 +20,8 @@ The [Quickstart](../README.md#quickstart) is shorter, for a first look.
 | Windows with WSL 2 ([below](#on-a-windows-laptop)) | Yes | No | a visit, with one laptop |
 | Mac or Windows with Docker Desktop | Not tested on a site | No | [a first look](../README.md#quickstart) |
 
-The first two rows are tested on fresh machines whenever this guide changes, with simulated robots. Other Linux systems with a new enough Docker should
-work the same way.
+The first two rows are tested on fresh machines whenever this guide changes, with simulated robots; Windows on Windows
+Server 2025, not on a Windows 10 or 11 laptop. Other Linux systems with a new enough Docker should work the same way.
 
 ## 1. Docker
 

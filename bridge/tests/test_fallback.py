@@ -39,7 +39,7 @@ def test_refused_topics_are_named_with_what_is_missing_without_them():
     assert refusal() == "" and "Nothing is copied" in refusal(login="Not authorized")
 
 
-def test_a_topic_the_broker_hangs_up_over_is_left_out():
+def test_a_refused_topic_is_left_out_of_the_bridge():
     every = topics(("uagv",))
     text = config(1883, "/f", bridge="mqtt://b", without=(every[1],))
     assert f"topic {every[1]} in 0" not in text and all(f"topic {t} in 0" in text for t in every if t != every[1])

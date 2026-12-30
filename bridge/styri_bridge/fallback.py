@@ -87,7 +87,6 @@ class Turned:
     def __init__(self):
         self.login: str | None = None     # it refused the login, in its words
         self.refused: list[str] = []      # topics it won't let us read
-        self.closed: list[str] = []       # those of them it hung up over, instead of only saying no
         self.answered = False
 
 
@@ -122,13 +121,10 @@ def ask(url: str, wanted: list[str], user: str | None = None, password: str | No
             while left:
                 client.subscribe(left[0], 0)
                 kind, code = inbox.get(timeout=ANSWER)
-                if kind == "gone":
-                    out.closed.append(left[0])
+                topic = left.pop(0)
                 if kind == "gone" or code.is_failure:
-                    out.refused.append(left[0])
-                left.pop(0)
-                if kind == "gone":
-                    break  # log in again for the rest
+                    out.refused.append(topic)
+                    break  # some hang up after a no, now or in a moment: log in again for the rest
         except queue.Empty:
             return out
         finally:
@@ -147,7 +143,7 @@ def words(turned: Turned, user: str | None) -> list[str]:
         return []
     width = max(map(len, turned.refused))
     return [f"WARNING: the partner's broker doesn't let {who} read these topics. They aren't copied:",
-            *(f"  {t:<{width}}  without it: no {WITHOUT[t.rsplit('/', 1)[-1]]}" for t in turned.refused),
+            *(f"  {t:<{width}}  missing without it: {WITHOUT[t.rsplit('/', 1)[-1]]}" for t in turned.refused),
             "  Ask them to allow reading exactly these, then start this command again."]
 
 
@@ -265,8 +261,8 @@ def main(argv: list[str]) -> int:
             partner = (wanted, a.bridge_user, os.environ.get(a.bridge_password_env or ""), a.bridge_ca)
             if address:
                 turned = ask(address, *partner, a.client_id)
-            # Left in, a topic the broker hangs up over would keep the bridge from ever bringing the others.
-            skip = tuple(turned.closed) if len(turned.closed) < len(wanted) else ()
+            # Left in, a topic the broker hangs up over (RabbitMQ) would keep the bridge from ever bringing the others.
+            skip = tuple(turned.refused) if len(turned.refused) < len(wanted) else ()
             text = config(a.port, folder, a.bind, address, tuple(a.interface or ("uagv",)), a.bridge_user, partner[2], a.bridge_ca,
                           a.client_id, skip)
             password = os.environ.get(a.password_env or "") or secrets.token_urlsafe(9)
