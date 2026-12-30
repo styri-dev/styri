@@ -3,6 +3,10 @@
 From a clean Linux machine to a panel that starts by itself. About half an hour, most of it downloading.
 The [Quickstart](../README.md#quickstart) is shorter, for a first look.
 
+> **This guide needs Styri 3.2.2, which isn't released yet.** The templates in step 3 and the acceptance check in step 6
+> aren't in 3.2.1. Until 3.2.2 is out, do steps 1 and 2 here, then use the [Quickstart](../README.md#quickstart) with a
+> `styri.yaml` you write from [MAPPING.md](MAPPING.md).
+
 ## What you need
 
 - **A Linux machine that stays on**, on the robots' network: amd64 or arm64, 2 GB of memory, 5 GB of free disk.
@@ -69,7 +73,7 @@ mkdir -p ~/styri && cd ~/styri
 ```
 
 ```bash
-docker run --rm ghcr.io/styri-dev/styri-core:v3.2.0 cat /opt/styri/presets/site-vda5050.yaml > styri.yaml
+docker run --rm ghcr.io/styri-dev/styri-core:v3.2.2 cat /opt/styri/presets/site-vda5050.yaml > styri.yaml
 ```
 
 For ROS 2 robots it's `site-ros2.yaml`. For both on one site, start from one and copy the other's robots under `robots:`.
@@ -92,7 +96,7 @@ No password, or only ROS 2 robots? Make it an empty file: `touch styri.env`.
 ## 4. Check it
 
 ```bash
-docker run --rm --network host --env-file styri.env -v "$PWD/styri.yaml:/etc/styri/styri.yaml:ro" ghcr.io/styri-dev/styri-core:v3.2.0 styri check
+docker run --rm --network host --env-file styri.env -v "$PWD/styri.yaml:/etc/styri/styri.yaml:ro" ghcr.io/styri-dev/styri-core:v3.2.2 styri check
 ```
 
 A value you missed is named with its line: `robots[0].serial (line 23): still to fill in: …`. Then each robot gets a
@@ -104,7 +108,7 @@ such as no factsheet from a robot in Listen, needs no fixing.
 ```bash
 docker run -d --name styri --restart unless-stopped --network host --env-file styri.env \
   -v "$PWD/styri.yaml:/etc/styri/styri.yaml:ro" -v styri-data:/var/lib/styri \
-  ghcr.io/styri-dev/styri-core:v3.2.0
+  ghcr.io/styri-dev/styri-core:v3.2.2
 ```
 
 `--restart unless-stopped` brings it back after a reboot, as long as Docker itself starts: `sudo systemctl enable docker`

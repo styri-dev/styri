@@ -21,7 +21,7 @@ or put it anywhere and point `STYRI_CONFIG` at it. Without a file, the
 ([Configuration](DEVELOPMENT.md#configuration)). Styri reads the file once,
 at start: restart it after a change.
 
-Seven presets ship in the image, under `/opt/styri/presets/` (and in
+Seven presets ship in the image (five in 3.2.1: the two `site-` ones need 3.2.2, not released yet), under `/opt/styri/presets/` (and in
 [`presets/`](../presets/) here), ready to use as they are or to copy (the two `site-` ones are to fill in first: [INSTALL.md](INSTALL.md)):
 
 | Preset | For |
@@ -30,8 +30,8 @@ Seven presets ship in the image, under `/opt/styri/presets/` (and in
 | `nav2.yaml` | Any robot running Nav2: navigation status (the latest NavigateToPose goal), battery, speed |
 | `turtlebot4.yaml` | TurtleBot 4, real or in the Nav2 / Gazebo simulation, including docked or not |
 | `styri-sim.yaml` | The simulated robot in this repo: every kind of mapping |
-| `site-vda5050.yaml` | A site with VDA 5050 robots and its own broker: fill in each `<...>`, nothing else |
-| `site-ros2.yaml` | A site with ROS 2 robots: fill in each `<...>`, nothing else |
+| `site-vda5050.yaml` | A site with VDA 5050 robots and its own broker: fill in each `<...>`, nothing else. From 3.2.2 |
+| `site-ros2.yaml` | A site with ROS 2 robots: fill in each `<...>`, nothing else. From 3.2.2 |
 | `mixed-fleet.yaml` | A ROS 2 robot and a VDA 5050 vehicle on one map: copy it and change the names |
 
 ```bash
@@ -232,7 +232,7 @@ site:
   map: /etc/styri/site/map.yaml      # optional background
   graph: /etc/styri/site/graph.json  # node graph for VDA 5050 orders
   max_off_graph: 2                   # metres from a node, off every edge, before an order is refused
-  screens: ["192.168.1.50"]          # optional: screens that must show the panel, for styri check --acceptance
+  screens: ["192.168.1.50"]          # optional, from 3.2.2 (3.2.1 refuses it): screens that must show the panel, for styri check --acceptance
   shifts: ["06:00", "14:00", "22:00"]  # optional: when shifts start, for Styri Pilot's shift report
 
 control:

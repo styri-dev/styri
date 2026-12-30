@@ -21,7 +21,7 @@ Open **http://&lt;this machine's IP&gt;:8080**. No answer from another computer?
 
 Activity is kept in the styri-data volume; removing it erases the history.
 
-**Installing it on a site?** [docs/INSTALL.md](docs/INSTALL.md) goes from a clean machine to a checked panel: Docker, the firewall, a file to fill in, and an acceptance check.
+**Installing it on a site?** [docs/INSTALL.md](docs/INSTALL.md) goes from a clean machine to a checked panel: Docker, the firewall, a file to fill in, and an acceptance check. It needs 3.2.2, which isn't released yet.
 
 **A mixed fleet, no hardware?** One ROS 2 robot and two VDA 5050 vehicles on one map, all simulated:
 
