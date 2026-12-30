@@ -13,11 +13,13 @@ def pair(make):
     broker = make(Broker())
     styri = make(Styri(site(broker.port, robot("bad", "S1"), robot("good", "S2"))))
     bad, good = make(Vehicle(broker.port, "S1")), make(Vehicle(broker.port, "S2"))
-    bad.say()
     n = iter(range(10 ** 6))
     good.every(0.2, lambda _: good.say(agvPosition={"x": float(next(n)), "y": 0.0, "theta": 0.0, "mapId": "plant-a",
                                                     "positionInitialized": True}))
-    styri.wait("bad", lambda r: r["battery"] == 77 and r["pose"])
+    for _ in range(10):  # a state sent before Styri has subscribed is lost
+        bad.say()
+        if styri.wait("bad", lambda r: r["battery"] == 77 and r["pose"], 1)["battery"] == 77:
+            break
     styri.wait("good", lambda r: r["pose"])
     yield styri, bad, good
 
