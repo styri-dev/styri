@@ -24,6 +24,29 @@ rebuilding the image, put `STYRI_SOURCE=1` in front.
 | `test_09_ros2.py` | wrong domain ID, QoS mismatch, namespaces |
 | `test_10_maps.py` | large, negative and offset coordinates, another `mapId`, no map |
 | `test_11_kit.py` | `styri broker` and `styri diagnostics` ([the session kit](../../docs/SESSION-KIT.md)) |
+| `test_12_rights.py` | logins that may not read some topics, on any broker |
+| `test_13_network.py` | 5 % and 20 % loss, 500 ms spikes, 30 s and 3 min outages (`tc netem`), on either side of the broker |
+| `test_14_control.py` | a robot handed from its fleet manager to Styri and back; a second master |
+| `test_15_latency.py` | how long a command and an Operator stop take, with 20 robots and a slow broker |
+| `test_16_drift.py` | clocks that drift further off, then are set right (`DRIFT_SECONDS=7200` for the real two hours) |
+| `test_20_adapters.py` | what **every protocol** must pass, through one interface |
+| `test_21_stub.py` | an adapter nobody has written yet fails each of those cleanly |
+
+**Other brokers.** The same scenarios run against EMQX, HiveMQ CE, RabbitMQ's MQTT plugin and VerneMQ:
+
+```bash
+BROKER=emqx e2e/intake/run.sh        # or hivemq, rabbitmq, vernemq
+```
+
+VerneMQ is built from its source, which takes about ten minutes the first time. Where a broker can't do what a scenario
+needs, the scenario is skipped with the reason.
+
+**A new protocol.** Copy `adapters/stub.py`, write its fixtures (how a robot of that kind says it's fine, working, in
+trouble, or nothing), and add it to `adapters/__init__.py`, which explains each. No test is written or changed:
+
+```bash
+ADAPTER=stub e2e/intake/run.sh test_20_adapters.py   # what's still missing, one line each
+```
 
 **Load.** CI runs two minutes on each push. The real soak is two hours, weekly and by hand
 (`.github/workflows/intake-soak.yml`), or here:

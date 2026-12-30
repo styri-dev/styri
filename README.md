@@ -11,15 +11,17 @@ Styri — one offline operator panel for ROS 2 and VDA 5050 robots. See, send an
 
 ## Quickstart
 
-Run it on any Linux box on the robots' network (amd64 or arm64):
+Run it on any Linux box on the robots' network (amd64 or arm64), with Docker 20.10.12 or later:
 
 ```bash
 docker run --rm --network host -v styri-data:/var/lib/styri ghcr.io/styri-dev/styri-core:v3.2.1
 ```
 
-Open **http://&lt;this machine's IP&gt;:8080**. Host networking lets Styri see DDS discovery on your LAN. Open source: [read the code](.) before you run it.
+Open **http://&lt;this machine's IP&gt;:8080**. No answer from another computer? Open TCP port 8080 in this machine's firewall. Host networking lets Styri see DDS discovery on your LAN. Open source: [read the code](.) before you run it.
 
 Activity is kept in the styri-data volume; removing it erases the history.
+
+**Installing it on a site?** [docs/INSTALL.md](docs/INSTALL.md) goes from a clean machine to a checked panel: Docker, the firewall, a file to fill in, and an acceptance check.
 
 **A mixed fleet, no hardware?** One ROS 2 robot and two VDA 5050 vehicles on one map, all simulated:
 
@@ -28,7 +30,7 @@ git clone --branch v3.2.1 https://github.com/styri-dev/styri
 cd styri/examples/mixed-fleet && docker compose up
 ```
 
-The first run builds the simulated robots, which takes a few minutes. Open **http://localhost:8080** and log in with `styri-demo`. `docker compose down -v` resets the demo, map edits included.
+The first run builds the simulated robots, which takes a few minutes. Open **http://localhost:8080** and log in with `styri-demo`. It needs Docker Compose 2 (`docker compose version`). `docker compose down -v` resets the demo, map edits included.
 
 <p align="center"><img src="docs/media/quickstart-fleet-v320.png" alt="Fleet in the mixed-fleet demo: amr-01 (ROS 2), agv-07 and agv-08 (VDA 5050), each OK, in Control, with speed, last command and battery" width="800"></p>
 

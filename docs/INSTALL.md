@@ -1,0 +1,144 @@
+# Install Styri on a site
+
+From a clean Linux machine to a panel that starts by itself. About half an hour, most of it downloading.
+The [Quickstart](../README.md#quickstart) is shorter, for a first look.
+
+## What you need
+
+- **A Linux machine that stays on**, on the robots' network: amd64 or arm64, 2 GB of memory, 5 GB of free disk.
+- **Docker 20.10.12 or later**, the oldest version Styri is tested on. Older ones than 20.10.10 can't start the image at all.
+  Docker Compose isn't needed, except for the simulated demo.
+- **For VDA 5050 robots**: the site's MQTT broker, its address, and a login for Styri. It only has to read
+  `<interface>/#` (usually `uagv/#`).
+- **For ROS 2 robots**: each robot's `ROS_DOMAIN_ID` and namespace, and the machine on the same subnet as the robots.
+
+## 1. Docker
+
+```bash
+docker --version
+```
+
+"command not found", or older than 20.10.12? On Ubuntu and Debian:
+
+```bash
+sudo apt-get update && sudo apt-get install -y docker.io
+```
+
+For other systems, see [Docker's own guide](https://docs.docker.com/engine/install/). Then let your user run Docker, and
+log out and in again. Without this, every `docker` command here needs `sudo` in front ("permission denied … docker.sock"):
+
+```bash
+sudo usermod -aG docker "$USER"
+```
+
+Whoever is in the `docker` group has full control of the machine. On a shared one, use `sudo` instead.
+
+## 2. The firewall
+
+If the machine has a firewall, the panel works on the machine itself and nobody else can open it. Styri can't see
+that, so its log doesn't say it. Open these to the site's network, here `192.168.1.0/24`:
+
+| What | Port | When |
+|---|---|---|
+| The panel | TCP 8080 | always |
+| ROS 2 robots | UDP 7400 to 7649 for domain 0; add 250 × the domain for another | ROS 2 robots |
+| Styri's own broker | TCP 1883 | only with `vda.broker.bind` |
+
+A site's own broker needs nothing here: Styri connects out to it. With ufw (Ubuntu, Debian):
+
+```bash
+sudo ufw allow from 192.168.1.0/24 to any port 8080 proto tcp
+```
+
+```bash
+sudo ufw allow from 192.168.1.0/24 to any port 7400:7649 proto udp
+```
+
+With firewalld (Red Hat, Rocky, Fedora):
+
+```bash
+sudo firewall-cmd --permanent --add-port=8080/tcp && sudo firewall-cmd --reload
+```
+
+## 3. The site's file
+
+Make a folder for the site and take the template for your robots:
+
+```bash
+mkdir -p ~/styri && cd ~/styri
+```
+
+```bash
+docker run --rm ghcr.io/styri-dev/styri-core:v3.2.0 cat /opt/styri/presets/site-vda5050.yaml > styri.yaml
+```
+
+For ROS 2 robots it's `site-ros2.yaml`. For both on one site, start from one and copy the other's robots under `robots:`.
+
+Open `styri.yaml` and replace every `<...>` with your value; nothing else has to change. For VDA 5050, the
+manufacturer and serial number are in the robot's topics: `uagv/v2/<manufacturer>/<serial>/state`.
+
+The broker's password goes in a file of its own, `styri.env`, not in `styri.yaml`:
+
+```
+STYRI_BROKER_PASSWORD=the password
+```
+
+```bash
+chmod 600 styri.env
+```
+
+No password, or only ROS 2 robots? Make it an empty file: `touch styri.env`.
+
+## 4. Check it
+
+```bash
+docker run --rm --network host --env-file styri.env -v "$PWD/styri.yaml:/etc/styri/styri.yaml:ro" ghcr.io/styri-dev/styri-core:v3.2.0 styri check
+```
+
+A value you missed is named with its line: `robots[0].serial (line 23): still to fill in: …`. Then each robot gets a
+PASS or FAIL. Fix what fails and run it again; it only listens, so it's safe to run as often as you like. A WARN,
+such as no factsheet from a robot in Listen, needs no fixing.
+
+## 5. Run it
+
+```bash
+docker run -d --name styri --restart unless-stopped --network host --env-file styri.env \
+  -v "$PWD/styri.yaml:/etc/styri/styri.yaml:ro" -v styri-data:/var/lib/styri \
+  ghcr.io/styri-dev/styri-core:v3.2.0
+```
+
+`--restart unless-stopped` brings it back after a reboot, as long as Docker itself starts: `sudo systemctl enable docker`
+(Ubuntu and Debian do that already). `styri-data` keeps the log.
+
+Find the machine's address with `hostname -I`, and open **http://that-address:8080** from another computer. If it
+prints several, take the one that starts like the robots' addresses; `172.17.0.1` is Docker's own.
+
+After a change to `styri.yaml`: `docker restart styri`. After a change to `styri.env`: `docker rm -f styri`, then the
+command above again.
+
+## 6. The acceptance check
+
+When everything runs, this goes through the site's checklist and prints PASS or FAIL for each item:
+
+```bash
+docker exec styri /ros_entrypoint.sh styri check --acceptance
+```
+
+| Item | How it passes |
+|---|---|
+| Every robot shown | Each robot in `styri.yaml` is on the panel with its state; VDA 5050 robots with their version |
+| Maps | Each robot is on a path of the site's graph, or in the list on purpose |
+| Incident report, Shift report | One saved, one exported. Styri Pro with a license; Styri Core has neither, so these two fail there |
+| No internet | Styri runs with no way out. If the machine still has a gateway, cut the internet off and add `--internet-cut` |
+| Survives a reboot | Restart the machine once: Styri has to be back within 15 minutes with its data |
+| Panel on the screens | Open the panel once from each address under `site.screens` (or `--screens 192.168.1.50,192.168.1.51`) |
+
+It reads what Styri recorded and sends nothing, to a robot or to the internet. It exits 0 only when every item passes.
+
+## No answer from another computer?
+
+1. On the machine itself: `curl -I http://127.0.0.1:8080`. No answer there: `docker logs styri`.
+2. It answers there and not from outside: the firewall (step 2), or the two computers are on different networks.
+3. Something else uses port 8080: the log says `address already in use`. Add `-e STYRI_PORT=8090` and open that port instead.
+
+More in [Troubleshooting](TROUBLESHOOTING.md).

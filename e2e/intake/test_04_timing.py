@@ -69,12 +69,17 @@ def test_an_error_gone_again_within_a_second_is_still_seen(make):
 
 def test_a_repeated_message_changes_nothing(make):
     styri, v, _ = one(make)
+    for i in range(3):  # ordinary ones first: from these Styri learns whether this broker sends it two copies of each
+        v.say(**at(i))
+        time.sleep(0.1)
+    styri.fresh(2)
+    before = styri.robot("a")["intake"]["repeated"]
     body = json.dumps(v.state(**at(5))).encode()
     for _ in range(5):
         v.raw("state", body)
     styri.fresh(2)
     r = styri.robot("a")
-    assert r["pose"]["x"] == 5 and r["verdict"] == "OK" and r["intake"]["repeated"] == 4
+    assert r["pose"]["x"] == 5 and r["verdict"] == "OK" and r["intake"]["repeated"] - before == 4
 
 
 def test_a_message_that_arrives_late_doesnt_move_the_robot_back(make):

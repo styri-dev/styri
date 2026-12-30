@@ -1,0 +1,20 @@
+# A site with ROS 2 robots. Copy this file as styri.yaml and replace each <...> with your value.
+# Nothing else has to change. While a <...> is left Styri doesn't use this file, and the panel and its log say which.
+# Check it with: styri check
+#
+# Every robot starts in Listen: Styri shows it and sends it nothing.
+
+site:
+  name: <site name, as it should show on the panel>
+  screens:
+    - <address of a screen that must show the panel, like 192.168.1.50>    # one line for each screen
+
+robots:
+  - name: <name for the panel, like amr-01>
+    protocol: ros2
+    domain_id: <the robot's ROS_DOMAIN_ID, or 0 if nobody set one>
+    namespace: <what its topics start with, like /amr01, or / if nothing>
+    pose: amcl_pose        # these two are the usual names: change them only if styri check can't find them
+    odom: odom
+    run_by: <what gives this robot its orders, like Fleet manager>
+# One more robot: copy the seven lines above. Same spaces at the start of each line.

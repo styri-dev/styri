@@ -23,7 +23,7 @@ from rosidl_runtime_py.utilities import get_message
 
 from .config import Config
 from .monitor import INFRA_TOPICS, MISSING_GRACE, Monitor
-from .ros_domains import DOMAINS_ON_NETWORK, problem
+from .ros_domains import DOMAINS_ON_NETWORK, problem, see_everything, server
 
 logger = logging.getLogger("styri_bridge")
 
@@ -139,9 +139,9 @@ class StyriBridgeNode(Node):
         if not empty:
             m.ros_problem = None
         elif m.clock() - m.started > MISSING_GRACE:
-            others = [d for d in DOMAINS_ON_NETWORK.heard() if d not in DOMAINS_IN_USE]
-            was, m.ros_problem = m.ros_problem, problem(self.domain, others)
-            if others and m.ros_problem != was:
+            others, deaf = [d for d in DOMAINS_ON_NETWORK.heard() if d not in DOMAINS_IN_USE], DOMAINS_ON_NETWORK.deaf(self.domain)
+            was, m.ros_problem = m.ros_problem, problem(self.domain, others, server(), not deaf)
+            if m.ros_problem != was and (others or server() or deaf):
                 m.activity.add("warning", m.ros_problem, "styri-bridge")
 
     def _qos_for(self, name: str) -> QoSProfile:
@@ -167,6 +167,7 @@ class RosRuntime:
 
     def __init__(self, cfg: Config, monitor: Monitor, name: str = NODE_NAME):
         # A domain_id in the mapping file wins over ROS_DOMAIN_ID.
+        see_everything()
         self.context = rclpy.Context()
         rclpy.init(context=self.context, domain_id=monitor.robot.domain_id)
         self.node = StyriBridgeNode(cfg, monitor, name, context=self.context)

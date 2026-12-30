@@ -10,6 +10,9 @@ after you buy, raises that.
 
 ## Install
 
+On a clean machine, follow [INSTALL.md](INSTALL.md) first: Docker 20.10.12 or later, the firewall, and a `styri.yaml` to
+fill in. Then come back here for the license.
+
 1. **List your robots** in `styri.yaml` ([MAPPING.md](MAPPING.md)), told
    apart by namespace and/or ROS domain:
 
@@ -41,6 +44,8 @@ after you buy, raises that.
    - Open the panel on port 8080: the **Fleet** tab lists your robots.
    - `styri check` tests every robot's mapping against the live network:
      `docker exec styri /ros_entrypoint.sh styri check`.
+   - `styri check --acceptance` goes through the site's checklist:
+     `docker exec styri /ros_entrypoint.sh styri check --acceptance`.
    - `styri-license verify` reads the license back:
      `docker exec styri styri-license verify /etc/styri/license.json`.
 

@@ -516,6 +516,8 @@ class Control:
         old = view.control_mode
         if mode == "listen":
             self._hand_over(view)
+        elif self.vda is not None and view.map.link.protocol == "vda5050":
+            self.vda.taken_over(view)
         view.control_mode = mode
         self.modes.set(view.name, mode, self.bridge.file_mode(view))
         self.audit.record("command", client=session.client, user=who, action="SET_MODE", robot=view.id,

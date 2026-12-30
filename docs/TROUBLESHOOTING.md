@@ -85,8 +85,11 @@ these between the robot and the machine running Styri:
 ROS 2 can find peers by unicast instead: `ROS_STATIC_PEERS` with the robot's
 address (Jazzy), a Fast DDS discovery server (`ROS_DISCOVERY_SERVER`), or
 Cyclone DDS peers in `CYCLONEDDS_URI`. Each is set on both sides, Styri's with
-`docker run -e …`. These are standard ROS 2 settings, but none is tested with
-Styri yet: try it on the site's network before the day.
+`docker run -e …`. Styri is tested with a discovery server and with static peers,
+on simulated robots: try it on the site's network before the day.
+
+The robot's page says which of these it looks like: another domain, multicast blocked on this machine, a discovery server
+that knows of no robot, or nothing heard at all.
 
 ## Battery voltage
 
@@ -141,6 +144,12 @@ that isn't in `styri.yaml`.
   message arrives. More details gives the difference.
 - **Broker trouble.** The banner says which it is: no answer, a wrong login, a login that may
   not read these topics, or TLS on one side only. For a private CA, set `vda.broker.tls_ca`.
+- **"Broker login can't read every VDA 5050 topic".** The login Styri uses has no right to some topics. The banner says
+  which, for which robots, and what's missing. Allow it to read `uagv/#` (your `interface`) and restart Styri.
+- **"Says it's online, but no state has arrived".** The robot is there and its state doesn't reach Styri. On Mosquitto
+  that's what a login without the right to read it looks like: the broker says nothing.
+- **"Another system is also commanding this robot".** It's in Control in Styri, and an order arrived that Styri didn't
+  send. Switch the robot to Listen, or stop the other system from commanding it.
 - **No factsheet.** Styri asks for one when control is on. In view-only it shows
   only a retained one.
 - **Order refused.** The first node of an order is where the vehicle is, so
@@ -202,6 +211,7 @@ What's in it, and a fallback broker for a site visit: [SESSION-KIT.md](SESSION-K
 
 ## The panel says "Lost connection to bridge"
 
-The browser can't reach port 8080 on the machine running Styri. Check that the
+The browser can't reach port 8080 on the machine running Styri. If it never could from
+other computers, open TCP 8080 in that machine's firewall ([INSTALL.md](INSTALL.md#2-the-firewall)). Check that the
 container is running (`docker ps`) and that nothing else uses port 8080
 (`STYRI_PORT` changes it).

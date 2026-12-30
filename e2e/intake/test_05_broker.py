@@ -9,7 +9,7 @@ import time
 
 import pytest
 
-from rig import Broker, Certs, Styri, Tap, Vehicle, free_port, robot, site, until
+from rig import MAKE, Broker, Certs, Styri, Tap, Vehicle, free_port, robot, site, until
 
 READER = {"styri": ("read-pass", ["topic read uagv/#"]), "fleet": ("fleet-pass", ["topic readwrite #"])}
 
@@ -164,8 +164,11 @@ def test_a_login_that_may_only_read_is_enough(make):
     make(Vehicle(broker.port, "S1", user="fleet", password="fleet-pass")).every(0.3)
     r = styri.wait("a", lambda r: r["online"] and r["battery"] == 77)
     assert r["online"] and r["battery"] == 77 and r["verdict"] == "OK"
+    # Some hang up over a topic a login may not read. Styri asks for none of those again, so it's over at once.
+    connects = tap.types()["CONNECT"]
+    assert connects <= {"rabbitmq": 4, "vernemq": 2}.get(MAKE, 1), connects
     time.sleep(12)  # past the settle time of the wide subscription
-    assert styri.robot("a")["online"] and tap.types()["CONNECT"] == 1 and tap.published() == []
+    assert styri.robot("a")["online"] and tap.types()["CONNECT"] == connects and tap.published() == []
 
 
 # ---- retained messages -----------------------------------------------------------
@@ -196,7 +199,8 @@ def test_a_retained_online_alone_isnt_ok(make):
     time.sleep(0.3)
     styri = make(Styri(site(broker.port, robot("a", "S1"))))
     styri.fresh(3)
-    assert styri.robot("a")["verdict"] == "WAITING"
+    # RabbitMQ doesn't hand retained messages to a wildcard subscription, so there nobody has heard of the robot yet.
+    assert styri.robot("a")["verdict"] == ("OFFLINE" if MAKE == "rabbitmq" else "WAITING")
 
 
 def test_a_password_in_the_address_shows_nowhere(make):
