@@ -12,6 +12,17 @@ The [Quickstart](../README.md#quickstart) is shorter, for a first look.
   `<interface>/#` (usually `uagv/#`).
 - **For ROS 2 robots**: each robot's `ROS_DOMAIN_ID` and namespace, and the machine on the same subnet as the robots.
 
+**What it runs on:**
+
+| | VDA 5050 robots | ROS 2 robots | For |
+|---|---|---|---|
+| Linux: Ubuntu 24.04, or Rocky 9 with SELinux and firewalld | Yes | Yes | a site, for good |
+| Windows with WSL 2 ([below](#on-a-windows-laptop)) | Yes | No | a visit, with one laptop |
+| Mac or Windows with Docker Desktop | Not tested on a site | No | [a first look](../README.md#quickstart) |
+
+The first two rows are tested on fresh machines whenever this guide changes, with simulated robots; Windows on Windows
+Server 2025, not on a Windows 10 or 11 laptop. Other Linux systems with a new enough Docker should work the same way.
+
 ## 1. Docker
 
 ```bash
@@ -22,6 +33,16 @@ docker --version
 
 ```bash
 sudo apt-get update && sudo apt-get install -y docker.io
+```
+
+On Red Hat Enterprise Linux, Rocky and AlmaLinux 9, which come with Podman instead, Docker's own packages:
+
+```bash
+sudo dnf install -y dnf-plugins-core && sudo dnf config-manager --add-repo https://download.docker.com/linux/rhel/docker-ce.repo
+```
+
+```bash
+sudo dnf install -y docker-ce docker-ce-cli containerd.io && sudo systemctl enable --now docker
 ```
 
 For other systems, see [Docker's own guide](https://docs.docker.com/engine/install/). Then let your user run Docker, and
@@ -60,6 +81,10 @@ With firewalld (Red Hat, Rocky, Fedora):
 sudo firewall-cmd --permanent --add-port=8080/tcp && sudo firewall-cmd --reload
 ```
 
+```bash
+sudo firewall-cmd --permanent --add-port=7400-7649/udp && sudo firewall-cmd --reload
+```
+
 ## 3. The site's file
 
 Make a folder for the site and take the template for your robots:
@@ -92,23 +117,25 @@ No password, or only ROS 2 robots? Make it an empty file: `touch styri.env`.
 ## 4. Check it
 
 ```bash
-docker run --rm --network host --env-file styri.env -v "$PWD/styri.yaml:/etc/styri/styri.yaml:ro" ghcr.io/styri-dev/styri-core:v3.2.2 styri check
+docker run --rm --network host --env-file styri.env -v "$PWD/styri.yaml:/etc/styri/styri.yaml:ro,z" ghcr.io/styri-dev/styri-core:v3.2.2 styri check --seconds 35
 ```
 
 A value you missed is named with its line: `robots[0].serial (line 23): still to fill in: …`. Then each robot gets a
-PASS or FAIL. Fix what fails and run it again; it only listens, so it's safe to run as often as you like. A WARN,
+PASS or FAIL. It listens for 35 seconds, because a VDA 5050 robot that stands still may say something only every 30.
+Fix what fails and run it again; it only listens, so it's safe to run as often as you like. A WARN,
 such as no factsheet from a robot in Listen, needs no fixing.
 
 ## 5. Run it
 
 ```bash
 docker run -d --name styri --restart unless-stopped --network host --env-file styri.env \
-  -v "$PWD/styri.yaml:/etc/styri/styri.yaml:ro" -v styri-data:/var/lib/styri \
+  -v "$PWD/styri.yaml:/etc/styri/styri.yaml:ro,z" -v styri-data:/var/lib/styri \
   ghcr.io/styri-dev/styri-core:v3.2.2
 ```
 
 `--restart unless-stopped` brings it back after a reboot, as long as Docker itself starts: `sudo systemctl enable docker`
-(Ubuntu and Debian do that already). `styri-data` keeps the log.
+(Ubuntu and Debian do that already). `styri-data` keeps the log. The `z` lets Styri read the file where SELinux keeps
+containers apart; elsewhere it does nothing.
 
 Find the machine's address with `hostname -I`, and open **http://that-address:8080** from another computer. If it
 prints several, take the one that starts like the robots' addresses; `172.17.0.1` is Docker's own.
@@ -134,6 +161,36 @@ docker exec styri /ros_entrypoint.sh styri check --acceptance
 | Panel on the screens | Open the panel once from each address under `site.screens` (or `--screens 192.168.1.50,192.168.1.51`) |
 
 It reads what Styri recorded and sends nothing, to a robot or to the internet. It exits 0 only when every item passes.
+
+## On a Windows laptop
+
+For a visit, not for good: Styri runs only while a WSL window is open and the laptop is awake. It shows VDA 5050 robots
+through the site's broker. **ROS 2 robots don't show**, because WSL is on a network of its own that they can't reach.
+
+1. In PowerShell as administrator, install Ubuntu, and restart if it asks:
+
+   ```powershell
+   wsl --install -d Ubuntu-24.04
+   ```
+
+2. Open **Ubuntu** from the Start menu and do steps 1, 3, 4 and 5 above in that window. Skip the firewall step. **Keep the
+   window open**: when the last one closes, WSL stops, and Styri with it.
+3. Open **http://localhost:8080** on the laptop.
+
+To open the panel from another computer too, in PowerShell as administrator, on a network you trust:
+
+```powershell
+$wsl = (wsl -d Ubuntu-24.04 hostname -I).Trim().Split(" ")[0]
+netsh interface portproxy add v4tov4 listenaddress=0.0.0.0 listenport=8080 connectaddress=$wsl connectport=8080
+New-NetFirewallRule -DisplayName "Styri" -Direction Inbound -Protocol TCP -LocalPort 8080 -Action Allow
+```
+
+WSL's address changes when it restarts: run the first two lines again then. To close it again afterwards:
+
+```powershell
+netsh interface portproxy delete v4tov4 listenaddress=0.0.0.0 listenport=8080
+Remove-NetFirewallRule -DisplayName "Styri"
+```
 
 ## No answer from another computer?
 

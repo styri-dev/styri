@@ -206,3 +206,20 @@ def test_an_extension_can_add_robots():
         await ws.close()
 
     run_bridge(t, setup=setup)
+
+
+def test_stops_confirmed_together_show_at_once_in_one_message(monkeypatch):
+    """Not at the next refresh, which is set far off here."""
+    monkeypatch.setattr("styri_bridge.server.SNAPSHOT_PERIOD", 30.0)
+
+    async def test(url, server, audit):
+        async with connect(url) as ws:
+            await recv_type(ws, "hello")
+            await asyncio.sleep(0.2)
+            sent = []
+            server.on_fleet_built.append(sent.append)
+            await asyncio.to_thread(lambda: [server._stop_confirmed() for _ in range(20)])  # as ROS does, from its own thread
+            await recv_type(ws, "fleet", 0.5)
+            await asyncio.sleep(0.1)
+            assert len(sent) == 1
+    run_bridge(test)

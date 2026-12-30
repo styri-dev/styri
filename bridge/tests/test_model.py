@@ -416,3 +416,20 @@ def test_a_vehicle_on_another_map_is_never_off_graph():
     assert model.off_graph(v, {**far, "map_id": "m"}, graph, 2.0) == 3.4  # the site's map: exactly as before
     assert model.off_graph(v, {**far, "map_id": ""}, graph, 2.0) == 3.4  # no map id: as before
     assert model.off_graph(v, far, graph, 2.0) == 3.4
+
+
+def test_a_confirmed_stop_is_told_at_once_and_once():
+    v, told = robot_view(cmd_vel="/v", odom="/o"), []
+    v.live.on_stopped = lambda: told.append(1)
+    v.live.driving = True
+    model.saw_motion(v.live, False)
+    assert told == []  # no stop was sent
+    model.stop_sent(v.live)
+    model.saw_motion(v.live, True)
+    assert told == []  # it answered, still moving: nothing is confirmed
+    for driving in (False, True, False):
+        model.saw_motion(v.live, driving)
+    assert told == [1]
+    model.stop_sent(v.live)
+    model.saw_motion(v.live, False)
+    assert told == [1, 1]

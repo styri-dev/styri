@@ -10,7 +10,7 @@ from __future__ import annotations
 import math
 import time
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Callable
 
 from .mapping import RobotMap
 from .monitor import Monitor
@@ -76,6 +76,8 @@ class Live:
     stop_replied: bool = False    # the robot has said something since
     stop_done_at: float | None = None  # it reported standing still
     stop_at: float | None = None  # the same moment, in unix seconds
+    stop_told: bool = False       # on_stopped has been called for this stop
+    on_stopped: Callable[[], None] | None = None  # the first time a stop is confirmed, from any thread: the panel needn't wait for its next refresh
     paused_by: str | None = None  # who pressed Pause; None if it stopped some other way
     goal: Command | None = None   # a goal still open behind a Pause or Resume, followed to its end
     driver: str | None = None     # who's holding the joystick
@@ -171,7 +173,7 @@ def has_speed_feedback(robot: RobotMap) -> bool:
 
 
 def stop_sent(live: Live) -> None:
-    live.stop_sent_at, live.stop_replied, live.stop_done_at, live.stop_at = time.monotonic(), False, None, None
+    live.stop_sent_at, live.stop_replied, live.stop_done_at, live.stop_at, live.stop_told = time.monotonic(), False, None, None, False
     # Already standing, with nothing to do: many robots say nothing then, and that's no alarm.
     if live.driving is False and live.task_state != "active" and live.online is not False:
         saw_motion(live, False)
@@ -191,6 +193,9 @@ def saw_motion(live: Live, driving: bool) -> None:
         live.stop_done_at = live.stop_at = None
     elif live.stop_done_at is None:
         live.stop_done_at, live.stop_at = time.monotonic(), time.time()
+        if live.on_stopped and not live.stop_told:  # once for each stop: a speed that flickers around zero mustn't flood the panels
+            live.stop_told = True
+            live.on_stopped()
 
 
 def stop_status(view: RobotView, now: float | None = None) -> str | None:

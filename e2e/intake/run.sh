@@ -16,7 +16,7 @@ net=styri-intake-$$
 docker network create --internal "$net" >/dev/null
 trap 'docker network rm "$net" >/dev/null' EXIT
 args=(--rm --network "$net" --cap-add NET_ADMIN -v "$here:/intake:ro" -v "$here/../../sim:/sim:ro")
-for v in LOAD_SECONDS LOAD_ROBOTS LOAD_SHOWN LATENCY_ROUNDS DRIFT_SECONDS ADAPTER EXTRA_CHECKS STYRI_LICENSE_FILE; do [[ -n ${!v:-} ]] && args+=(-e "$v=${!v}"); done
+for v in LOAD_SECONDS LOAD_ROBOTS LOAD_SHOWN LATENCY_ROUNDS LATENCY_STOP_ALLS DRIFT_SECONDS ADAPTER EXTRA_CHECKS STYRI_LICENSE_FILE; do [[ -n ${!v:-} ]] && args+=(-e "$v=${!v}"); done
 [[ -n ${LOAD_OUT:-} ]] && mkdir -p "$LOAD_OUT" && chmod 777 "$LOAD_OUT" && args+=(-v "$(cd "$LOAD_OUT" && pwd):/out" -e LOAD_OUT=/out)
 [[ -n ${EXTRA_TESTS:-} ]] && args+=(-v "$(cd "$EXTRA_TESTS" && pwd):/extra:ro")
 [[ -n ${STYRI_SOURCE:-} ]] && args+=(-v "$here/../../bridge:/bridge:ro" -e PYTHONPATH=/bridge)

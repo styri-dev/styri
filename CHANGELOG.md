@@ -2,15 +2,20 @@
 
 ## 3.2.2
 
-For the first day on a real site: what a login may not read, who else is commanding a robot, and a check that says when
-the site is done. What a command does is unchanged.
+Two faults in Operator stop fixed, and what the first day on a real site needs: what a login may not read, who else is
+commanding a robot, and a check that says when the site is done.
 
+- **Fixed, Operator stop on VDA 5050, from 3.0.0 to 3.2.1.** Styri repeats a stop every second until the robot confirms
+  it. A second stop within 15 seconds of the first went out once and was not repeated. And a robot stopped, resumed and
+  sent off again within about a second could be stopped once more. Now every stop is repeated, and the repeats end when
+  the robot confirms or is told to go again.
+- **"Stopped" shows as soon as the robot confirms it,** for Operator stop and Stop all, not at the panel's next refresh.
 - **A login that may not read some topics:** Styri names them, for which robots and what's missing, and shows the rest.
   Refused topics are asked for again, so a corrected login shows without a restart, except on RabbitMQ, which hangs up
   over them.
 - **Another system commanding a robot that's in Control** is said on the robot's page and in the log.
 - **ROS 2:** the robot's page says which it looks like: another domain, multicast blocked on this machine, a discovery
-  server that knows of no robot, or nothing heard at all. Discovery servers now work.
+  server that knows of no robot, or nothing heard at all, with the firewall ports to open. Discovery servers now work.
 - **Commands no longer wait for the message before them** to be acknowledged. With 500 ms each way, the second of two
   quick ones took 1.5 s to arrive and now takes 0.5 s.
 - **Two templates for a site,** `site-vda5050.yaml` and `site-ros2.yaml`: fill in the values, nothing else. A value left
@@ -20,8 +25,10 @@ the site is done. What a command does is unchanged.
 - **A name in `styri.yaml` no robot can publish under** is a note, and the file's other robots still work.
 - **`styri check` no longer fails a robot in Listen** for having no factsheet.
 - **On EMQX,** which delivers a copy for each subscription, dropped and repeated messages are counted once.
-- **Docker 20.10.12** is the oldest version tested. [INSTALL.md](docs/INSTALL.md) goes from a clean machine to a checked
-  panel.
+- **`styri broker` says what a partner's broker refuses:** the login, or which topics and what's missing without them.
+- **[INSTALL.md](docs/INSTALL.md)** goes from a clean machine to a checked panel, tried on fresh Ubuntu 24.04 and Rocky
+  Linux 9 with SELinux enforcing. Windows with WSL 2 works for a visit, with VDA 5050 robots only. Docker 20.10.12 is the
+  oldest version tested.
 - Tested on Mosquitto, EMQX, HiveMQ CE, RabbitMQ and VerneMQ, with simulated robots: what differs is in
   [MAPPING.md](docs/MAPPING.md).
 

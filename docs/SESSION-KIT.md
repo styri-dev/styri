@@ -41,6 +41,11 @@ docker run --rm -it --network host -e PARTNER_PASS ghcr.io/styri-dev/styri-core:
 Then point `vda.broker.url` at `mqtt://127.0.0.1:1883`. Because it's one way, commands from Styri don't reach robots
 behind a bridge: every robot there belongs on Listen.
 
+If the partner's broker turns the login down, or won't let it read some topics, the command says so at once: which
+topics, and what's missing without them. Mosquitto refuses without a word, so there it takes 40 seconds: if no robot's
+state has come by then, it says that the login may be the reason. Ask them to allow reading the topics it names, or `uagv/#`, then
+start it again.
+
 - `--interface fleet/uagv` for another interface name; repeat it for more.
 - `--bridge-ca /certs/ca.crt` for a partner's private CA (mount the file with `-v`).
 - `--client-id` for a broker that only lets in listed IDs.
