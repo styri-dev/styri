@@ -23,11 +23,21 @@ class Watch:
 
     def _run(self):
         while not self._stop.wait(0.1):
-            broker = self.styri.fleet["broker"]["connected"]
-            self.seen += [(time.monotonic(), n, r["verdict"], r["online"], broker) for n, r in self.styri.robots().items()]
+            fleet = self.styri.fleet  # one message, so the broker and the robots are from the same moment
+            self.seen += [(time.monotonic(), r["name"], r["verdict"], r["online"], fleet["broker"]["connected"])
+                          for r in fleet["robots"]]
 
     def verdicts(self, since=0.0):
         return {v for t, _, v, _, _ in self.seen if t >= since}
+
+    def went_with_the_broker_there(self):
+        """Each time a robot stopped being OK while the panel showed the broker as connected."""
+        last, out = {}, []
+        for t, name, verdict, _, broker in self.seen:
+            if verdict != "OK" and last.get(name, "OK") == "OK" and broker:
+                out.append((t, name, verdict))
+            last[name] = verdict
+        return out
 
     def close(self):
         self._stop.set()
@@ -58,6 +68,14 @@ def test_a_poor_link_never_makes_a_robot_look_gone(make, side, how):
         if how == "spikes":
             faults.up()
             time.sleep(3)
+    assert watch.went_with_the_broker_there() == [], "a robot looked gone, and the panel said the broker was there"
+    if how == ("loss", "20%") and side == "Styri's link" and styri.said("lost the mqtt broker"):
+        # Now and then this much loss leaves the broker silent for 15 s, and Styri's connection ends. Then nothing is
+        # known about any robot, and the panel says so. They must all come back.
+        faults.up()
+        for n in ROBOTS:
+            assert styri.wait(n, lambda r: r["verdict"] == "OK", 60)["verdict"] == "OK", styri.robot(n)["reason"]
+        return
     assert watch.verdicts() == {"OK"}, watch.verdicts()
     assert not styri.said("lost the mqtt broker") and not styri.said("offline"), [e["msg"] for e in styri.events]
     also("nothing_happened", styri)
